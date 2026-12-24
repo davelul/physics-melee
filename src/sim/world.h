@@ -9,6 +9,12 @@
 
 constexpr float SIM_DT = 1.0f / 120.0f;
 
+// Shoulder the third-person camera orbits around; the simulation needs it to aim bows at the crosshair.
+constexpr float CAM_HEIGHT = 1.60f, CAM_SIDE = .42f;
+inline Vector3 cameraPivot(const Vector3& feet, float height, float yaw) {
+    return feet + Vector3{0, CAM_HEIGHT * height / 1.8f, 0} + yawRight(yaw) * CAM_SIDE;
+}
+
 // Host-side extras for an actor that clients do not need.
 struct ActorSim {
     Intent intent;
@@ -24,6 +30,31 @@ struct ActorSim {
     bool grounded = true;
     uint16_t lastHitBy = 0;         // actor id, for kill credit
     float damageMul = 1, bleedMul = 1, armorMul = 1, staminaMul = 1, lifesteal = 0;  // set by the director
+
+    // --- owned by control.cpp / pose.cpp from here on ---
+    struct Foot { Vector3 pos{}, from{}, to{}; float yaw = 0, t = 1, dur = .2f, lift = 0; bool swing = false; };
+    Foot foot[2];                   // [0] left, [1] right: sole positions in the world, planted between steps
+    bool feetInit = false;
+    float swing = 0;                // 0..1 how much of a real swing is going on (extends the arm)
+    float power = 0, guard = 0;     // 0..1 eased B_ATTACK / B_BLOCK
+    float thrustT = 0, thrustCd = 0;// lunge: time since it began (0 = none)
+    float punchT[2]{}; int punchHand = 0;
+    float aimW = 0;                 // 0..1 bow/crossbow raised
+    Vector3 aim{0, 0, 1};           // unit, from the weapon to what the player looks at
+    float twistHip = 0, twistChest = 0;
+    Vector3 lean{};                 // world, radians toward x/z
+    Vector3 push{};                 // knockback velocity, decays; see SimWorld::shove
+    float stumble = 0;              // seconds of poor balance left
+    float land = 0, air = 0;        // knee bend after a fall; 0..1 airborne pose
+    float breath = 0, time = 0;
+    float crawl = 0;                // 0 standing .. 1 on the belly
+    float hop = 0;                  // seconds of one-legged hopping left
+    bool prone = true;              // which way up the get-up starts
+    float idle = 0;                 // seconds without effort (stamina returns)
+    float legScore[2]{1, 1};        // 1 sound, .5 foot gone, 0 useless
+    uint16_t prevButtons = 0;
+    Vector2 prevBlade{};
+    bool kickHit = false;
 };
 
 class SimWorld {
@@ -56,6 +87,7 @@ public:
     void scaleWeaponVelocity(uint32_t weapon, float linear, float angular);
     void weaken(uint16_t actor, PartId part, float strength);                   // drop muscle control, recovers by itself
     void knockdown(uint16_t actor, float seconds);
+    void shove(uint16_t actor, Vector3 velocity);                               // knockback: the whole fighter stumbles that way
     void setLimp(uint16_t actor);                                               // death: ragdoll for good
     Vector3 pointVelocity(uint32_t piece, Vector3 worldPoint) const;
     // Cut a piece by a part-local plane. Rebuilds bodies and joints, updates attachment and actor.piece[],
