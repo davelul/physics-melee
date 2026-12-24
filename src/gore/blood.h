@@ -6,7 +6,7 @@
 enum DropKind : uint8_t { DK_BLOOD, DK_MIST, DK_SPARK, DK_DUST, DK_INK };
 
 struct Blood {
-    static constexpr int MAX_DROPS = 6000, MAX_DECALS = 220, MAX_POOLS = 48, MAX_RUNS = 64;
+    static constexpr int MAX_DROPS = 6000, MAX_DECALS = 220, MAX_POOLS = 48, MAX_RUNS = 16;
     struct Drop { Vector3 p, v; float size, age, life; DropKind kind; Color c; };
     struct Pool { Vector3 p, n; float vol = 0, r = 0, stamped = 0, age = 0; uint32_t seed = 0; Color c{}; bool on = false; };
     struct Run { Vector3 p, n; float left = 0, speed = 0, size = 0, acc = 0; Color c{}; };
@@ -19,6 +19,7 @@ struct Blood {
     Pool pools[MAX_POOLS];
     std::vector<Run> runs;
     size_t recycle = 0;
+    float wallTokens = 110;
 
     void clear();
     void drop(Vector3 p, Vector3 v, float size, DropKind k = DK_BLOOD, float pre = 0);   // pre: seconds already in flight

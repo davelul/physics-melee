@@ -33,9 +33,13 @@ void Blood::burst(Vector3 p, Vector3 v, float jit, int n, float s0, float s1, fl
 }
 void Blood::stamp(Vector3 p, Vector3 n, Vector3 along, float el, float size, Color c, bool imp) {
     if (!out || out->size() >= (size_t)(imp ? MAX_DECALS + 60 : MAX_DECALS)) return;
+    if (n.y < .5f && !imp) {            // the renderer keeps only a few hundred wall splats: spend them on what can be seen
+        if (size < .011f || wallTokens < 1) return;
+        wallTokens -= 1;
+    }
     Vector3 t = along - n * dot(along, n);
     if (length(t) < 1e-4f) { float a = rng.range(0, 2 * PI); t = {cosf(a), 0, sinf(a)}; t = t - n * dot(t, n); if (length(t) < .1f) t = cross(n, {0, 0, 1}); el = 1; }
-    out->push_back({p, n, normalize(t) * std::clamp(el, 1.f, 6.f), size, rng.next(), c});
+    out->push_back({p, n, normalize(t) * saturate((el - 1) * .28f), size * 1.35f, rng.next(), c});
     if (n.y > .5f) addWet(p, size * size * 3);
 }
 void Blood::addWet(Vector3 p, float area) {
@@ -62,6 +66,7 @@ void Blood::feedPool(Vector3 p, Vector3 n, float litres) {
     best->age = 0;
 }
 void Blood::update(float dt) {
+    wallTokens = std::min(wallTokens + dt * 30, 110.f);
     for (size_t k = 0; k < drops.size();) {
         Drop& d = drops[k];
         d.age += dt;
@@ -80,8 +85,8 @@ void Blood::update(float dt) {
                     float el = std::min(sp / std::max(vn, .5f), 5.f);       // 1/sin(impact angle)
                     float r = d.size * splatScale(sp) * rng.range(.8f, 1.5f);
                     if (r > .006f || rng.chance(.35f)) stamp(hit, n, d.v, el, r, d.c);
-                    if (fabsf(n.y) < .4f && d.size > .0045f && runs.size() < MAX_RUNS && rng.chance(.5f))
-                        runs.push_back({hit, n, rng.range(.08f, .5f), rng.range(.12f, .4f), d.size * .9f, 0, d.c});
+                    if (fabsf(n.y) < .4f && r > .016f && runs.size() < MAX_RUNS && rng.chance(.35f))
+                        runs.push_back({hit, n, rng.range(.10f, .45f), rng.range(.14f, .40f), std::clamp(d.size * 1.3f, .006f, .010f), 0, d.c});
                     if (d.size > .005f && vn > 3.5f && load() < .7f) {       // crown splash
                         Drop s = d; Vector3 t = d.v + n * vn;
                         int m = 1 + rng.i(3);
@@ -108,7 +113,19 @@ void Blood::update(float dt) {
         if (p.r > .015f && p.r > p.stamped * 1.035f + .002f && out) {
             p.stamped = p.r;
             Color c = p.c;
-            if (out->size() < MAX_DECALS + 60) out->push_back({p.p, p.n, {cosf((float)(p.seed % 628) * .01f), 0, sinf((float)(p.seed % 628) * .01f)}, p.r, p.seed, c});
+            auto put = [&](Vector3 at, float r, uint32_t seed) { if (out->size() < MAX_DECALS + 60) out->push_back({at, p.n, Vector3{1, 0, 0} * .02f, r, seed, c}); };
+            if (p.r < .10f) put(p.p, p.r * 1.7f, p.seed);
+            else {                                                  // a big pool is several lobes that have run together
+                put(p.p, p.r * 1.25f, p.seed);
+                Rng q(p.seed); float a0 = q.range(0, 6.28f);
+                for (int k = 0; k < 6; k++) {
+                    float a = a0 + k * 2 * PI / 6 + q.range(-.3f, .3f), d = p.r * q.range(.40f, .72f);
+                    Vector3 o{cosf(a) * d, 0, sinf(a) * d}, h = p.p + o, hh, hn;
+                    if (ground && (!ground->sweep(h + Vector3{0, .1f, 0}, h - Vector3{0, .06f, 0}, hh, hn) || hn.y < .7f)) continue;   // do not float over edges
+                    if (ground && ground->sweep(p.p + p.n * .03f, h + p.n * .03f, hh, hn)) continue;                                  // or creep into walls
+                    put(h, p.r * q.range(.65f, .95f), p.seed + (uint32_t)k + 1);
+                }
+            }
             addWet(p.p, p.r * p.r * .4f);
         }
         if (p.age > 20) p.on = false;
@@ -119,7 +136,7 @@ void Blood::update(float dt) {
         r.speed *= expf(-dt * .9f);
         float mv = r.speed * dt;
         r.acc += mv; r.left -= mv; r.p += down * mv;
-        while (r.acc > r.size * 1.4f) { r.acc -= r.size * 1.4f; r.size *= .992f; stamp(r.p - down * r.acc, r.n, down, 2.2f, r.size, r.c); }
+        while (r.acc > r.size * 2.6f) { r.acc -= r.size * 2.6f; r.size *= .97f; stamp(r.p - down * r.acc, r.n, down, 5, r.size, r.c, true); }
         Vector3 h, n;
         if (r.left <= 0 || r.speed < .02f || (ground && ground->sweep(r.p + r.n * .02f, r.p + r.n * .02f + down * .02f, h, n))) { runs[k] = runs.back(); runs.pop_back(); }
         else k++;

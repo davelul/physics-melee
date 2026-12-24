@@ -7,7 +7,9 @@
 namespace {
 constexpr int MAX_GUTS = 10, MAX_NERVES = 12, MAX_CAPS = 4;
 constexpr float STEP = 1 / 100.f;
+}  // namespace
 
+namespace gorefx {
 struct Cap {                                 // a fresh cross-section that can bleed
     int cut = -1;
     Vector3 c{}, n{}, rim[10]{}, artery[2]{};
@@ -33,7 +35,11 @@ struct ActorFx {
     float dead = 0, phase = 0, headHurt = 9;
     float footWet[2]{}; bool planted[2]{};
 };
-struct WeaponFx { uint32_t id = 0, seen = 0; float wet = 0, drip = 0, acc = 0; Xform prev; Vector3 tipV{}; bool has = false; };
+struct WeaponFx { uint32_t id = 0, seen = 0; float wet = 0, drip = 0, acc = 0; Xform prev; bool has = false; };
+}  // namespace gorefx
+using namespace gorefx;
+
+namespace {
 
 OrganKind sitesOf(Mat m, int k) {            // k-th organ made of m, OG_COUNT when there are no more
     static const std::pair<Mat, OrganKind> T[] = {{M_BRAIN, OG_BRAIN_L}, {M_BRAIN, OG_BRAIN_R}, {M_EYE, OG_EYE_L}, {M_EYE, OG_EYE_R}, {M_HEART, OG_HEART}, {M_LUNG, OG_LUNG_L}, {M_LUNG, OG_LUNG_R},
@@ -204,9 +210,10 @@ struct Gore::Impl {
     void burstSkull(ActorFx& a, const Piece& head, Vector3 dir, bool full) {
         const BodyDef* b = bodyOf(head); if (!b) return;
         Vector3 c = head.x.apply({0, .06f, 0}), d = normalize(dir, {0, 1, 0});
-        blood.burst(c, d * 3.2f + Vector3{0, 1.2f, 0}, 3.6f, full ? 130 : 45, .0015f, .0085f, .07f);
+        blood.burst(c, d * 3.2f + Vector3{0, 1.2f, 0}, 3.6f, full ? 260 : 55, .0016f, .0095f, .07f);
+        if (full) blood.burst(c, d * 1.6f + head.vel, 2.f, 90, .002f, .008f, .05f);
         if (!gore) return;
-        bits(OG_TOOTH, full ? 7 : 3 + rng.i(3), head.x.apply({0, -.05f, .09f}), head.vel + d * 1.8f + head.x.dir({0, .3f, 1.6f}), 1.3f, 1, head.actor);
+        bits(OG_TOOTH, full ? 7 : 3 + rng.i(3), head.x.apply({0, -.05f, .09f}), head.vel + d * 1.8f + head.x.dir({0, .3f, 1.6f}), 1.3f, 1.35f, head.actor);
         if (!full) { if (rng.chance(.45f)) dangleEye(a, head, *b, rng.chance(.5f) ? OG_EYE_L : OG_EYE_R, d * 2.f); bits(OG_SPLINTER, 2, c, head.vel + d * 2.f, 1.4f, .8f, head.actor); return; }
         if (a.skull) return;
         a.skull = true;
@@ -352,7 +359,8 @@ struct Gore::Impl {
     }
     void sparks(Vector3 at, int n, float speed) { for (int k = 0; k < n; k++) { Vector3 u = rng.unit(); u.y = u.y * .7f + .25f; blood.drop(at, u * (speed * rng.range(.3f, 1)), rng.range(.0012f, .0026f), DK_SPARK); } }
     void dust(Vector3 at, int n, float r) { for (int k = 0; k < n; k++) { float a = rng.range(0, 2 * PI); Vector3 d{cosf(a), 0, sinf(a)}; blood.drop(at + d * (r * rng.f()) + Vector3{0, .03f, 0}, d * rng.range(.4f, 1.6f) + Vector3{0, rng.range(.2f, .9f), 0}, rng.range(.004f, .011f), DK_DUST); } }
-    void soak(Vector3 at, float amount, uint16_t victim) {     // the weapon that did it
+    void soak(const Event& e, float amount, uint16_t victim) {     // the weapon that did it
+        Vector3 at = e.pos;
         WeaponFx* best = nullptr; float bd = .45f;
         for (auto& w : st->weapons) {
             if (!w.holder || w.holder == victim) continue;
@@ -380,19 +388,19 @@ struct Gore::Impl {
                         float back = rng.chance(.22f) ? -.35f : 1, u = rng.f();
                         blood.drop(e.pos + rng.unit() * .012f, d * (sp * back * rng.range(.10f, .62f)) + e.n * rng.range(-.8f, .8f) + rng.unit() * .6f + pv * .6f + Vector3{0, .5f, 0}, .0013f + .0052f * u * u * u, DK_BLOOD, rng.f() * .01f);
                     }
-                    soak(e.pos, .16f, victim);
+                    soak(e, .16f, victim);
                     if (e.mat == M_BONE || e.mat == M_SPINE) if (rng.chance(.3f)) bits(OG_SPLINTER, 1, e.pos, d * (sp * .25f), 1.2f, .7f, victim);
                 } else if (e.type == EV_STAB) {
                     blood.burst(e.pos, d * -2.4f + pv, .9f, (int)(8 + en * .08f), .0015f, .005f);
-                    soak(e.pos, .2f, victim);
+                    soak(e, .2f, victim);
                 } else {
                     blood.burst(e.pos, d * 1.4f + pv + Vector3{0, .8f, 0}, 1.2f + en * .008f, (int)(en * .10f), .0013f, .005f, .02f);
-                    soak(e.pos, .08f, victim);
+                    soak(e, .08f, victim);
                     if (p && p->part == P_HEAD) if (ActorFx* a = actorFx(victim)) { a->headHurt = 0; if (en > 90 && rng.chance(.5f)) bits(OG_TOOTH, 1 + rng.i(2), p->x.apply({0, -.05f, .09f}), pv + d * 1.5f + p->x.dir({0, .5f, 1.2f}), 1.1f, 1, victim); }
                 }
                 break;
             }
-            case EV_SPLIT: onSplit(e); soak(e.pos, .5f, st->piece(e.a) ? st->piece(e.a)->actor : 0); break;
+            case EV_SPLIT: onSplit(e); soak(e, .5f, st->piece(e.a) ? st->piece(e.a)->actor : 0); break;
             case EV_ORGAN_SPILL: if ((e.i ? e.i : e.mat) == M_GUT) onSpill(e); break;
             case EV_BONE_BREAK: {
                 const Piece* p = st->piece(e.a); if (!p) break;
@@ -477,6 +485,11 @@ struct Gore::Impl {
                 }
                 q.prev = now; q.age += dt;
             }
+            if (p.part == P_HEAD && af && af->skull && af->dead < 12) {               // what is left of a crushed skull keeps running
+                Vector3 at = p.x.apply({rng.range(-.05f, .05f), .05f, rng.range(-.04f, .05f)}); float amp = expf(-af->dead * .3f);
+                if (rng.f() < dt * 80 * amp) blood.drop(at + Vector3{0, -.04f, 0}, p.vel * .9f + rng.unit() * .3f, rng.range(.002f, .005f));
+                Vector3 sm = at; leak(p, at, .08f, amp, .09f * amp, dt, sm);
+            }
             if (!p.wounds.empty() && (p.bleed > 1e-4f || f.woundAge < 14)) {      // open wounds that did not go through
                 const Wound& w = p.wounds.back();
                 if (w.kind == Wound::GASH || w.kind == Wound::STAB || p.bleed > .004f) {
@@ -560,18 +573,18 @@ struct Gore::Impl {
                 float hy = partInfo(a.body, p->part).half.y;
                 Vector3 sole = p->x.apply({0, -hy, 0}), h, n;
                 bool down = length(p->vel) < 1.3f && floorUnder(sole, .05f, h, n);
+                float w = down ? blood.wetAt(h) : 0;
+                if (w > .12f) f.footWet[s] = std::max(f.footWet[s], std::min(1.f, .45f + w));
                 if (down && !f.planted[s]) {
-                    float w = blood.wetAt(h);
                     if (w > .12f) {
-                        f.footWet[s] = std::max(f.footWet[s], std::min(1.f, .45f + w));
                         for (int j = blood.scaled(6 * std::min(w, 1.f)); j > 0; j--) { Vector3 u = rng.unit(); u.y = fabsf(u.y) + .2f; blood.drop(h + Vector3{0, .01f, 0}, u * rng.range(.4f, 1.2f), rng.range(.0014f, .003f)); }
                     }
                     if (f.footWet[s] > .10f) {
                         Vector3 fw = p->x.dir({0, 0, 1}); fw.y = 0; fw = normalize(fw, {0, 0, 1});
                         float g = f.footWet[s], sc = a.body.height / 1.8f; Color c = blood.colour(.2f); c.a = (uint8_t)(90 + 165 * g);
-                        blood.stamp(h + fw * (.075f * sc), n, fw, 1.6f, .040f * sc * (.55f + .45f * g), c);
-                        blood.stamp(h - fw * (.065f * sc), n, fw, 1.25f, .029f * sc * (.55f + .45f * g), c);
-                        f.footWet[s] *= .74f;
+                        blood.stamp(h + fw * (.075f * sc), n, fw, 1.9f, .072f * sc * (.6f + .4f * g), c, true);
+                        blood.stamp(h - fw * (.065f * sc), n, fw, 1.1f, .054f * sc * (.6f + .4f * g), c, true);
+                        f.footWet[s] *= .80f;
                     }
                 }
                 f.planted[s] = down;
@@ -681,7 +694,7 @@ void Gore::update(const GameState& st, float dt) {
     dt = std::isfinite(dt) ? std::clamp(dt, 0.f, .05f) : 0;
     newDecals.clear(); extra.clear(); drops.clear();
     g.st = &st; g.blood.out = &newDecals; g.blood.ink = !enabled;
-    if (g.gore && !enabled) { g.organs.clear(); for (auto& r : g.ropes) r.on = false; for (auto& p : g.blood.pools) p.on = false; }
+    if (g.gore && !enabled) { g.organs.clear(); for (auto& r : g.ropes) r.on = false; for (auto& p : g.blood.pools) p.on = false; g.blood.drops.clear(); g.blood.runs.clear(); }
     g.gore = enabled;
     g.sync(dt);
     g.events();
@@ -695,7 +708,7 @@ void Gore::update(const GameState& st, float dt) {
     for (size_t k = 0; k < g.ropes.size(); k++) {
         Rope& r = g.ropes[k];
         if (!r.on || r.mesh.empty()) continue;
-        Color c = r.kind == Rope::GUT ? Color{222, 138, 122, 255} : Color{204, 92, 80, 255};
+        Color c = r.kind == Rope::GUT ? Color{236, 150, 132, 255} : Color{204, 92, 80, 255};
         extra.push_back({&r.mesh, 1ull << 62 | 3ull << 40 | k, r.rev, {}, 1, .22f, c, true});
     }
     for (auto& d : g.blood.drops) drops.push_back({d.p, d.size, d.v, d.age, d.c});

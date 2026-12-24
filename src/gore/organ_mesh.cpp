@@ -44,7 +44,7 @@ void finish(OrganShape& o) {   // half extents about the origin
 
 CpuMesh brainHalf(float side) {
     const Vector3 h{.037f, .048f, .080f};
-    CpuMesh m = blob(76, 54, [&](Vector3 d, float& s) {
+    CpuMesh m = blob(60, 44, [&](Vector3 d, float& s) {
         Vector3 p = d * h;
         float medial = 1;
         if (p.x * side < 0) { p.x *= .16f; medial = .5f; }

@@ -1,5 +1,5 @@
 // Headless stress of the gore system against the real simulation: no crashes, budgets hold, everything comes to rest.
-#include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <map>
 #include "../src/gore/blood.cpp"
@@ -9,6 +9,7 @@
 #include "../src/gore/organs.cpp"
 #include "../src/gore/rope.cpp"
 #include "sim/world.h"
+#include "world/arena.h"
 #define CHECK(c) do { if (!(c)) { printf("FAILED line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
 static bool finite(Vector3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && length(v) < 500; }
@@ -43,15 +44,30 @@ int main() {
         CHECK(sliceOrgan(s, {.3f, 1, .2f}, 0, a, b, oa, ob));
         CHECK(a.parts >= 2 && b.parts >= 2);
     }
+    {   // a loose gut falls, heaps up, comes to rest on the floor and can be chopped in two
+        Ground gr; gr.build(*buildArena(0, 3));
+        Rope rope; Rng rr(2); rope.init(Rope::GUT, 80, rr);
+        for (int k = 0; k < rope.n; k++) rope.p[k] = {k * .01f, 1 + .03f * (k % 3), .02f * (k % 5)};
+        const Xform* none2[2]{}; Vector3 zero[2]{};
+        for (int k = 0; k < 900 && !rope.asleep; k++) rope.step(.01f, gr, nullptr, 0, none2, zero);
+        CHECK(rope.asleep);
+        for (int k = 0; k < rope.n; k++) CHECK(finite(rope.p[k]) && rope.p[k].y > -.1f && rope.p[k].y < .4f);
+        for (int k = 0; k + 1 < rope.n; k++) CHECK(length(rope.p[k + 1] - rope.p[k]) < rope.spacing * 1.5f);
+        rope.buildMesh(); CHECK(closed(rope.mesh));
+        Vector3 c = rope.p[40], at;
+        CHECK(rope.slice(c + Vector3{0, .3f, -.5f}, c + Vector3{0, .3f, .5f}, c + Vector3{0, -.3f, -.5f}, c + Vector3{0, -.3f, .5f}, .03f, at));
+        CHECK(!rope.asleep && rope.cuts == 1);
+        rope.buildMesh(); CHECK(closed(rope.mesh));
+    }
     SimWorld w; w.loadArena(0, 3);
     Gore g; g.loadArena(0, 3);
     Rng r(4); uint16_t none[PART_COUNT]{};
     std::vector<uint16_t> ids;
     double worst = 0, total = 0; int frames = 0; size_t maxDrops = 0, maxExtra = 0;
     auto frame = [&](float dt) {
-        auto t = std::chrono::steady_clock::now();
+        auto t = std::clock();
         g.update(w.st, dt);
-        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+        double ms = (std::clock() - t) * 1000.0 / CLOCKS_PER_SEC;   // CPU time: the machine may be busy
         worst = std::max(worst, ms); total += ms; frames++;
         maxDrops = std::max(maxDrops, g.drops.size()); maxExtra = std::max(maxExtra, g.extra.size());
         w.st.events.clear();

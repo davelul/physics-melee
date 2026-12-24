@@ -3,8 +3,8 @@
 // Driven only by GameState + events, never affects the simulation.
 //
 // Conventions for the renderer:
-//   BloodInstance.size / DecalStamp.size are radii in metres.
-//   DecalStamp.dir is tangent to the surface; its LENGTH (1..6) is how much longer than wide the splat is.
+//   BloodInstance.size is a radius in metres. DecalStamp.size is the reach of the splat; its solid core is about half that.
+//   DecalStamp.dir is tangent to the surface; its LENGTH is the stretch: 0 = round, 1 = thrown out into a long streak.
 //   ExtraDraw.key always has bit 62 set, so it cannot collide with keys made from piece/weapon ids. rev changes when the
 //   mesh behind the key changed; intestines and wobbling organs do that every frame while they move.
 //   ExtraDraw.mesh stays valid until the next update()/loadArena().

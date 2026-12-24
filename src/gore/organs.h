@@ -38,6 +38,7 @@ struct Organs {
     void draw(std::vector<ExtraDraw>& out);
     int count() const { int n = 0; for (auto& x : o) n += x.on; return n; }
 private:
+    int cursor = 0;
     int slot();
     void deform(Organ& x);
 };

@@ -153,7 +153,7 @@ void Organs::deform(Organ& x) {
     float key[4] = {sq, ls.x, ls.y, ls.z};
     float df = length(lu - x.defUp) + (flat ? 0.f : 1e-3f);
     for (int k = 0; k < 4; k++) df += fabsf(key[k] - x.defKey[k]);
-    if (x.deformed && df < .006f) return;
+    if (x.deformed && df < .010f) return;
     x.deformed = true; x.rev++;
     for (int k = 0; k < 4; k++) x.defKey[k] = key[k];
     x.defUp = lu;
@@ -182,10 +182,19 @@ void Organs::deform(Organ& x) {
 }
 
 void Organs::draw(std::vector<ExtraDraw>& out) {
+    // Reshaping costs time per vertex and a GPU upload: in a massacre the organs take turns.
+    int budget = 12000, k0 = cursor;
+    for (int n = 0; n < MAX && budget > 0; n++) {
+        Organ& x = o[(k0 + n) % MAX];
+        if (!x.on || x.asleep) continue;
+        cursor = (k0 + n + 1) % MAX;
+        uint32_t was = x.rev;
+        deform(x);
+        if (x.rev != was) for (int j = 0; j < x.shape.parts; j++) budget -= (int)x.shape.mesh[j]->v.size();
+    }
     for (int k = 0; k < MAX; k++) {
         Organ& x = o[k];
         if (!x.on) continue;
-        if (!x.asleep) deform(x);
         float s = x.scale;
         if (x.beat > 0) { float t = x.phase; s *= 1 + .13f * (expf(-40 * (t - .08f) * (t - .08f)) + .6f * expf(-60 * (t - .32f) * (t - .32f))); }
         for (int j = 0; j < x.shape.parts; j++) {
