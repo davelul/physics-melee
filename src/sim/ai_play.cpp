@@ -1,5 +1,6 @@
 // Fast part of the enemy AI: turns the current decision into one tick of Intent at 120 Hz.
 #include "sim/ai_brain.h"
+#include "sim/combat.h"
 
 namespace {
 constexpr float ARROW_G = 9.8f;   // first guess, archers correct the rest from their own misses
@@ -100,7 +101,7 @@ void aiPlay(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     if (!b.yawInit) { b.yawCmd = a.yaw; b.yawInit = true; }
     in.yaw = b.yawCmd; in.blade = b.sw.blade;
     if (a.status & (ST_KNOCKED | ST_STUN | ST_FROZEN)) {
-        b.sw.cancel(); b.sp = SP_NONE; b.drawT = 0; b.yawCmd = a.yaw; b.combo = 0;
+        b.sw.cancel(); b.sp = SP_NONE; b.drawT = 0; b.stompT = 0; b.yawCmd = a.yaw; b.combo = 0;
         b.pauseUntil = std::max(b.pauseUntil, now + .25);
         w.setIntent(a.id, in);
         return;
@@ -116,7 +117,12 @@ void aiPlay(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
         Vector3 rel = actorVel(gs, *t) - actorVel(gs, a);
         yaw = yawTo(a.pos, t->pos + flat(rel) * (b.sw.active() ? .15f : .05f) * b.skill);
         Vector3 look = partPos(gs, *t, b.sw.active() ? b.sw.req.part : P_CHEST);
-        in.pitch = std::clamp(atan2f(look.y - (a.pos.y + 1.45f * a.body.height / 1.8f), std::max(.4f, d)), -1.f, .9f);
+        float reach = std::max(.4f, d);
+        if (b.sw.active() && lyingLow(gs, *t, a.pos.y)) {      // the part on the floor counts, not where his feet were
+            reach = std::max(.2f, length(flat(look - a.pos)));
+            if (reach > .25f) yaw = yawTo(a.pos, look);
+        }
+        in.pitch = std::clamp(atan2f(look.y - (a.pos.y + 1.45f * a.body.height / 1.8f), reach), -1.3f, .9f);
     }
     if ((b.mode == MD_FLEE || b.mode == MD_LIMP || b.mode == MD_FETCH || b.mode == MD_WANDER) && length(b.dir) > .1f && !b.sw.active()) yaw = atan2f(b.dir.x, b.dir.z);
     if (b.mode == MD_SHOOT && t) {
@@ -166,6 +172,19 @@ void aiPlay(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
         bool cramped = b.range > 1.05f && d < b.range - .3f;      // a halberd needs room: make some
         float p = b.hand < 0 ? .06f : cramped ? .03f : shieldHand(gs, *t) >= 0 ? .015f : .006f;
         if (b.rng.chance(p * dt * 120)) { in.buttons |= B_KICK; b.kickReady = now + (b.hand < 0 ? 1.1 : cramped ? 2 : 3); if (b.sw.phase == Swinger::WINDUP) b.sw.cancel(); }
+    }
+    if (b.stompT > 0 && t) {      // the boot, for whoever lies too low for the blade
+        const float before = b.stompT; b.stompT -= dt;
+        in.buttons |= B_KICK; in.buttons &= ~(B_BLOCK | B_ATTACK);
+        const Piece* p = gs.piece(t->piece[nearestPart(gs, *t, a.pos)]);
+        if (before > .25f && b.stompT <= .25f && p && length(flat(p->x.pos - a.pos)) < .75f && lyingLow(gs, *t, a.pos.y)) {
+            const uint32_t id = p->id; const Vector3 at = p->x.pos + Vector3{0, .1f, 0};
+            const ActorSim* as = w.actorSim(a.id); const float str = as ? std::max(.7f, as->weaponForce) : 1.f;
+            if (ActorSim* os = w.actorSim(t->id)) os->lastHitBy = a.id;
+            w.impulse(id, at, {0, -40.f * str, 0});
+            hurtBlunt(w, id, at, {0, -1, 0}, 45 * str * str, .06f, a.id);
+            w.emit({EV_KICK, M_NONE, 0, a.id, id, at, {0, -1, 0}, {}, 1});
+        }
     }
     if (b.mode == MD_FETCH && b.reachT > 0 && fmodf(b.reachT, .2f) < .1f) in.buttons |= B_INTERACT;
 

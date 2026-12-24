@@ -166,7 +166,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     const WeaponEntity* we = b.hand >= 0 ? gs.weapon(a.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
     b.cls = wd.cls; b.mass = swingMass(wd);
-    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, b.cls == WC_SPEAR); b.range = strikeRange(gs, a, b.hand); b.lowRange = groundRange(gs, a, b.hand, b.lowGap); }
+    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, b.cls == WC_SPEAR); b.range = strikeRange(gs, a, b.hand); }
 
     // ---- target
     ActorSim* as = w.actorSim(a.id);
@@ -206,7 +206,9 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     b.sprint = false;
     Vector3 want{}; float speed = 1;
     const bool prey = t && lyingLow(gs, *t, a.pos.y);
-    const float ideal = prey && !b.low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
+    if (prey && !b.sw.active()) if (uint32_t key = we ? we->id : 0; key != b.lowFor) { b.lowFor = key; b.lowRange = groundRange(gs, a, b.hand, b.lowGap); }
+    const bool boots = prey && b.legs == 2 && !b.low && (b.hand < 0 || b.lowGap > .14f);    // no blade that gets down there
+    const float ideal = boots ? .4f : prey && !b.low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
     bool shooter = b.hand >= 0 && weaponDef(we->def).projSpeed > 0 && (isRanged(we->def) || d > 3.5f);
     bool unarmed = b.hand < 0;
 
@@ -262,7 +264,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
             float close = b.kind == AK_KNIGHT || b.kind == AK_SHIELDBEARER ? .85f : 1.f;
             if (prey) {     // measured to the nearest part of him, not to where his feet were
                 Vector3 v = flat(partPos(gs, *t, nearestPart(gs, *t, a.pos)) - a.pos); d = length(v); u = normalize(v, u); side = {-u.z, 0, u.x};
-                if (b.lowGap > .3f && !swinging && now < b.pauseUntil) { keep(1.7f, .6f); want += side * (b.strafe * .4f); speed = .5f; break; }   // the blade barely reaches the floor: circle him in between
+                if (b.lowGap > .2f && !swinging && now < b.pauseUntil) { keep(1.7f, .6f); want += side * (b.strafe * .4f); speed = .5f; break; }   // the blade barely reaches the floor: circle him in between
             }
             if (swinging) {
                 // he walked into it: a good fighter does not wait for the drum roll to finish
@@ -277,7 +279,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                     SwingKind k = b.sw.req.kind; b.combo--;
                     beginSwing(S, w, b, a, *t, k, true);
                 } else if (b.sw.phase == Swinger::RECOVER && b.sw.t < dt) {
-                    float rest = (prey && b.lowGap > .3f ? 2.f : 1.f) * Lerp(1.5f, .3f, st.aggression) * (1.25f - .4f * b.skill) / (.6f + .4f * S.difficulty);
+                    float rest = (prey && b.lowGap > .2f ? 2.f : 1.f) * Lerp(1.5f, .3f, st.aggression) * (1.25f - .4f * b.skill) / (.6f + .4f * S.difficulty);
                     b.pauseUntil = now + (b.desperate ? .15f : b.rng.range(.6f, 1.2f) * rest);
                 }
                 break;
@@ -295,22 +297,25 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                 if (b.evadeT <= 0) b.pauseUntil = std::min(b.pauseUntil, now);
                 break;
             }
-            bool ready = now >= b.pauseUntil;
+            bool ready = now >= b.pauseUntil || b.stompT > 0;
             float hold = ready ? ideal : ideal + .55f;
             keep(hold, .5f);
             if (!ready) want += side * (b.strafe * (b.kind == AK_SWORDSMAN || b.kind == AK_BOSS_TWINBLADE ? .8f : .35f));
             speed = close;
             if (d > ideal + 2.5f && (st.rush || b.desperate || b.phase > 1)) { b.sprint = true; if (b.kind == AK_FANATIC) want += side * (sinf((float)now * 6 + a.id) * .5f); }
             float msp = as ? as->moveSpeed : 3, tele = .5f * st.windup * b.mass;
-            bool inRange = d < ideal + .2f + std::min(.9f, msp * tele * .55f);
+            bool inRange = d < ideal + .2f + (boots ? 0.f : std::min(.9f, msp * tele * .55f));
             if (inRange && ready) {
                 bool wild = b.kind == AK_BRUTE || b.kind == AK_BOSS_BUTCHER || b.desperate;
                 if (!wild && friendInWay(w, a, t->pos, d, .45f)) {
                     want = side * b.strafe + u * .1f; if (++b.blocked > 12) { b.strafe = -b.strafe; b.blocked = 0; }
-                } else if (mayStrike()) {
+                } else if (b.stompT <= 0 && mayStrike()) {
                     b.blocked = 0;
                     b.combo = b.rng.i(st.combo + (b.phase > 1)) ;
                     if (b.kind == AK_PEASANT && b.morale > .5f && b.rng.chance(.25f)) b.pauseUntil = now + b.rng.range(.3f, .9f);   // hesitates
+                    else if (boots) {
+                        b.stompT = .55f; S.nextStrike[t->id] = now + .5; b.pauseUntil = now + b.rng.range(1.1f, 1.8f) / (.6f + .4f * S.difficulty);
+                    }
                     else beginSwing(S, w, b, a, *t, b.sw.strikes ? b.sw.req.kind : SW_KIND_COUNT, false);
                     if (b.punish && b.sw.active()) { b.sw.req.windup = std::max(.2f, b.sw.req.windup * .6f); b.sw.req.feint = false; b.punish = false; }
                 }

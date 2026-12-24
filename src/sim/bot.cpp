@@ -12,7 +12,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
     b.hand = strikingHand(st, me);
     const WeaponEntity* we = b.hand >= 0 ? st.weapon(me.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
-    if (!b.sw.active()) { b.range = strikeRange(st, me, b.hand); b.lowRange = groundRange(st, me, b.hand, b.lowGap); }
+    if (!b.sw.active()) { b.range = strikeRange(st, me, b.hand); }
     b.interact = false; b.sprint = false;
     if ((b.strafeT -= dt) <= 0) { b.strafeT = b.rng.range(.8f, 2.2f); if (b.rng.chance(.5f)) b.strafe = -b.strafe; }
 
@@ -63,6 +63,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
     float d = length(to);
     const bool low = lyingLow(st, *t, me.pos.y);
     if (low) { to = flat(partPos(st, *t, nearestPart(st, *t, me.pos)) - me.pos); d = length(to); u = normalize(to, u); side = {-u.z, 0, u.x}; }
+    if (low && !b.sw.active()) if (uint32_t key = we ? we->id : 0; key != b.lowFor) { b.lowFor = key; b.lowRange = groundRange(st, me, b.hand, b.lowGap); }
     bool shooting = we && wd.projSpeed > 0 && (isRanged(we->def) || d > 4);
     float ideal = low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
     auto keep = [&](float dist, float slack) { want += u * std::clamp((d - dist) / slack, -1.f, 1.f); };
@@ -136,7 +137,9 @@ Intent botPlay(BotState& b, const GameState& st, uint16_t id, float dt) {
         Vector3 aim = t->pos + (actorVel(st, *t) - actorVel(st, *me)) * .1f;
         yaw = atan2f(aim.x - me->pos.x, aim.z - me->pos.z);
         Vector3 look = partPos(st, *t, b.sw.active() ? b.sw.req.part : P_CHEST);
-        in.pitch = std::clamp(atan2f(look.y - (me->pos.y + 1.45f), std::max(.4f, d)), -1.f, .8f);
+        float reach = std::max(.4f, d);
+        if (b.sw.active() && lyingLow(st, *t, me->pos.y)) { reach = std::max(.2f, length(flat(look - me->pos))); if (reach > .25f) yaw = atan2f(look.x - me->pos.x, look.z - me->pos.z); }
+        in.pitch = std::clamp(atan2f(look.y - (me->pos.y + 1.45f), reach), -1.3f, .8f);
         const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
         if (we && wd.projSpeed > 0 && (isRanged(we->def) || d > 4) && !b.sprint) {
             float p; solveBallistic(we->x.pos, partPos(st, *t, P_CHEST), actorVel(st, *t), wd.projSpeed, 9.8f, yaw, p); in.pitch = p;

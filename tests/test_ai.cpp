@@ -58,6 +58,7 @@ struct Rig {
         for (auto& e : w.st.weapons) if (e.holder) owner[e.id] = e.holder;
         for (auto& e : w.st.events) {
             if (e.type == EV_CUT || e.type == EV_STAB || e.type == EV_CRUSH) hits[owner[e.b]]++;
+            if (e.type == EV_KICK) hits[e.a]++;
             if (e.type == EV_CLASH || e.type == EV_BLOCK) clashes++;
             if (e.type == EV_DEATH) kills[(uint16_t)e.b]++;
         }
@@ -199,6 +200,26 @@ static void archery() {
     }
 }
 
+// Somebody helpless on the floor who is not out of the fight (a broken spine, a faint) must not stall it.
+static void lying() {
+    printf("== lying target\n");
+    for (const char* name : {"Langsverd", "Kortsverd", "Stridsklubbe", "Slakterkniv", "neve"}) {
+        int wi = strcmp(name, "neve") ? -1 : 0; for (auto& d : weaponDefs()) if (d.id && !strcmp(d.name, name)) wi = d.id;
+        if (wi < 0) continue;
+        Rig r(21);
+        uint16_t a = r.spawn(AK_RAIDER, TEAM_ENEMIES, {0, .05f, -3}, 0, wi), b = r.spawn(AK_PLAYER, TEAM_PLAYERS, {0, .05f, 1}, PI, 0);
+        r.w.st.actor(b)->player = 0;
+        float first = -1; int t = 0;
+        for (; t < 120 * 14 && up(r.w.st, b); t++) {
+            r.w.actorSim(b)->knock = .5f; r.w.setIntent(b, {}); r.step();
+            if (first < 0 && r.hits[a]) first = t / 120.f;
+        }
+        AiInfo i{}; aiInfo(*r.ai, a, i);
+        printf("  %-12s first hit %.1f s, %d hits in %d strikes, %s after %.1f s\n", name, first, r.hits[a], i.strikes, up(r.w.st, b) ? "alive" : "dead", t / 120.f);
+        CHECK(first >= 0 && first < 9, "%s never hits a man on the floor", name);
+    }
+}
+
 // Loses an arm, a weapon, a leg: must still do something sensible.
 static void injuries() {
     printf("== injuries\n");
@@ -261,7 +282,7 @@ int main(int argc, char** argv) {
     if (argc == 4) { ActorKind a = (ActorKind)atoi(argv[2]), b = (ActorKind)atoi(argv[3]); duel(a, b, 1); duel(a, b, 1, 25, 7); return 0; }
     accuracy();
     archery();
-    injuries();
+    lying(); injuries();
     hazards();
     printf("== packs\n");
     using L = std::initializer_list<ActorKind>;

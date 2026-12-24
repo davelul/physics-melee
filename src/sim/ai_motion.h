@@ -29,6 +29,7 @@ float sweetSpot(const WeaponDef& d);
 // Distance to the target's middle at which cuts land with the sweet spot.
 float strikeRange(const GameState& st, const Actor& me, int hand);
 // Same for somebody lying down: where a full downward stroke ends. clearance = how far above the floor the tip stays.
+// Distance from which the blade gets down to a body on the floor, and by how much it still falls short. Not cheap: ask once per weapon.
 float groundRange(const GameState& st, const Actor& me, int hand, float& clearance);
 bool lyingLow(const GameState& st, const Actor& a, float floorY);
 PartId nearestPart(const GameState& st, const Actor& target, Vector3 to);

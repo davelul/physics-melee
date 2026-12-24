@@ -100,11 +100,14 @@ float strikeRange(const GameState& st, const Actor& me, int hand) {
     return weaponReach(st, me, hand, false) - (1 - sweetSpot(d)) * d.length + .03f;
 }
 float groundRange(const GameState& st, const Actor& me, int hand, float& clearance) {
-    Probe p(st, me, std::max(0, hand), {0, 0, 0}, 0, -.6f, 0);
-    if (!p.r && !p.l) { clearance = .6f; return .4f; }
-    Xform x = p.at({0, -1}); Vector3 tip = x.apply({0, p.len, 0}), mid = x.apply({0, p.len * p.spot, 0});
-    clearance = std::min(tip.y, mid.y);
-    return std::max(.3f, tip.y < .25f ? mid.z + .1f : tip.z - .1f);
+    float miss[13], best = 9; int n = 0;
+    for (float z = .2f; n < 13; z += .12f, n++) {
+        miss[n] = aimBlade(st, me, hand, {0, .15f, z}, {0, 0, 0}, 0, -atan2f(1.3f, z), 0).miss;
+        best = std::min(best, miss[n]);
+    }
+    clearance = best;
+    while (n > 1 && miss[n - 1] > best + .03f) n--;       // as far off as still reaches
+    return .2f + .12f * (n - 1);
 }
 bool lyingLow(const GameState& st, const Actor& a, float floorY) {
     if (a.status & ST_KNOCKED) return partPos(st, a, P_CHEST).y - floorY < .85f;

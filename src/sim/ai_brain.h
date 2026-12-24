@@ -39,7 +39,7 @@ struct Brain {
 
     // body, refreshed every think
     int hand = -1, shield = -1, arms = 2, legs = 2; bool low = false;   // low = on the ground
-    float reach = 1.2f, range = 1, lowRange = .8f, lowGap = 0;    // tip distance; distance at which cuts land
+    float reach = 1.2f, range = 1, lowRange = .8f, lowGap = 0; uint32_t lowFor = ~0u; float stompT = 0;    // tip distance; distance at which cuts land
     WeaponClass cls = WC_FIST;
     float mass = 1;
 
