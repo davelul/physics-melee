@@ -492,8 +492,8 @@ struct Maker {
             case HA_SAINT: pole(y - R * .7f); add(stoneHead(R * 2.05f), {0, y, 0}); add(wraps(y - R * 1.5f, y - R * .9f, r * 1.15f, 3, SURF_METAL)); break;
             case HA_METEOR: {
                 pole(y - R * .6f); Rng g(d.id * 31u);
-                CpuMesh k = rock({R * 1.06f, R * .98f, R * 1.02f}, 3, g, .16f); tint(k, .4f); add(k, {0, y, 0});
-                for (int j = 0; j < 10; j++) { V3 u = g.unit(), v = normalize(cross(u, g.unit())); std::vector<V3> p; for (int q = -2; q <= 2; q++) p.push_back(V3{0, y, 0} + normalize(u + v * (q * .22f) + g.unit() * .07f) * (R * .96f)); add(tube(p, {.002f, .011f, .015f, .011f, .002f}, 5, SURF_GLOW)); }
+                CpuMesh k = rock({R * 1.04f, R * .98f, R * 1.02f}, 9, g, .09f); tint(k, .4f); add(k, {0, y, 0});
+                for (int j = 0; j < 10; j++) { V3 u = g.unit(), v = normalize(cross(u, g.unit())); std::vector<V3> p; for (int q = -2; q <= 2; q++) p.push_back(V3{0, y, 0} + normalize(u + v * (q * .22f) + g.unit() * .07f) * (R * .985f)); add(tube(p, {.002f, .011f, .015f, .011f, .002f}, 5, SURF_GLOW)); }
                 for (int j = 0; j < 4; j++) { float a = j * PI / 2 + .5f; V3 o{sinf(a), 0, cosf(a)}; add(tube(bezier(V3{0, y - R * 1.35f, 0} + o * r, V3{0, y - R, 0} + o * (R * .8f), V3{0, y - R * .4f, 0} + o * (R * 1.15f), V3{0, y + R * .15f, 0} + o * (R * 1.02f), 6), {.008f, .009f, .009f, .008f, .007f, .006f, .003f}, 5, SURF_METAL, false, 50, 100)); }
                 add(ferrule(y - R * 1.6f, y - R * 1.15f, r * 1.2f)); break;
             }
