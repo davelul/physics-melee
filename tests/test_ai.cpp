@@ -72,14 +72,15 @@ static void accuracy() {
         float sum = 0, worst = 0; int n = 0, close = 0;
         for (int trial = 0; trial < 12; trial++) {
             Rig r(trial + 1);
-            uint16_t a = r.spawn(AK_SWORDSMAN, TEAM_ENEMIES, {0, .05f, 0}, 0, wi), b = r.spawn(AK_PEASANT, TEAM_PLAYERS, {0, .05f, 1.15f}, PI, 0);
+            uint16_t a = r.spawn(AK_SWORDSMAN, TEAM_ENEMIES, {0, .05f, 0}, 0, wi), b = 0;
+            float range = strikeRange(r.w.st, *r.w.st.actor(a), 0); b = r.spawn(AK_PEASANT, TEAM_PLAYERS, {0, .05f, range}, PI, 0);
             Swinger s; SwingReq q; q.kind = (SwingKind)(trial % 8); static const PartId parts[] = {P_HEAD, P_CHEST, P_LARM_R, P_THIGH_L, P_BELLY};
             q.part = parts[trial % 5];
             for (int k = 0; k < 260 && (k < 30 || s.active()); k++) {
                 if (k == 20) s.start(q);
                 const Actor &A = *r.w.st.actor(a), &B = *r.w.st.actor(b);
                 Intent in; in.yaw = 0; Vector3 p = partPos(r.w.st, B, q.part);
-                in.pitch = atan2f(p.y - 1.45f, 1.15f);
+                in.pitch = atan2f(p.y - 1.45f, range);
                 s.step(r.w.st, A, &B, {.3f, .1f}, SIM_DT, in);
                 r.w.setIntent(a, in); r.w.step(); r.w.st.events.clear();
             }
@@ -87,7 +88,7 @@ static void accuracy() {
             if (s.strikes) { sum += s.lastGap; worst = std::max(worst, s.lastGap); n++; close += s.lastGap < .04f; }
         }
         printf("  %-12s strikes %d  mean gap to the body %.3f m  worst %.3f  touched: %d\n", weaponDef(wi).name, n, sum / std::max(1, n), worst, close);
-        CHECK(n == 12 && close >= 10, "blade does not reach the aimed part");
+        CHECK(n == 12 && close >= 10, "blade does not reach the target");
     }
 }
 

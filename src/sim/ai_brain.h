@@ -82,11 +82,12 @@ struct Seen { bool alive; uint16_t lost; };
 
 struct AiState {
     Rng rng{1};
-    float difficulty = 1;
+    float difficulty = 1; bool fixedDifficulty = false;
     std::unordered_map<uint16_t, Brain> brains;
     std::unordered_map<uint16_t, Seen> seen;
     std::unordered_map<uint16_t, double> nextStrike;   // per target: keeps strikes readable instead of simultaneous
     SteerWorld world;
+    NavGrid nav; int navTurn = 0;
     float groupT = 0;
     int fighters = 0;
 };

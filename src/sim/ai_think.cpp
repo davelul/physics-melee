@@ -91,6 +91,13 @@ void beginSwing(AiState& S, const SimWorld& w, Brain& b, const Actor& a, const A
 
 void aiGroup(AiState& S, SimWorld& w, float dt) {
     S.world.refresh(w.st);
+    if (S.navTurn++ % 5 == 0) S.nav.updateProps(S.world);
+    else {                                                      // one target's distance field per call
+        const Actor* pick = nullptr; int n = 0;
+        for (auto& a : w.st.actors) if (a.alive) for (auto& [id, b] : S.brains) if (b.target == a.id) { n++; break; }
+        if (n) { int k = S.navTurn % n; for (auto& a : w.st.actors) if (a.alive) for (auto& [id, b] : S.brains) if (b.target == a.id) { if (k-- == 0) pick = &a; break; } }
+        if (pick) S.nav.aim(pick->id, pick->pos);
+    }
     std::erase_if(S.brains, [&](auto& k) { const Actor* a = w.st.actor(k.first); return !a || !a->alive; });
     // Deaths and lost limbs are polled: the event list may be cleared by the presentation at any time.
     for (auto& a : w.st.actors) {
@@ -252,6 +259,8 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
         case MD_ENGAGE: {
             float close = b.kind == AK_KNIGHT || b.kind == AK_SHIELDBEARER ? .85f : 1.f;
             if (swinging) {
+                // he walked into it: a good fighter does not wait for the drum roll to finish
+                if (b.sw.phase == Swinger::WINDUP && b.skill > .5f && d < ideal + .1f && b.sw.t > std::max(.3f, b.sw.req.windup * .6f) && b.rng.chance(.35f * b.skill)) b.sw.req.windup = b.sw.t;
                 // step into it, but let the target walk out if he is quick
                 float aim = b.sw.req.kind == SW_THRUST ? b.range + .15f : b.sw.req.kind == SW_BASH ? .5f : ideal;
                 if (b.sw.phase == Swinger::RECOVER && b.combo <= 0 && b.rng.chance(st.backstep)) want -= u * .7f;
@@ -414,12 +423,17 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
             if (l < R && l > .01f) want += v * ((R - l) / R / l * 1.5f);
         }
     }
+    // Around the scenery instead of straight at it
+    if (t && d > 1.6f && (b.mode == MD_ENGAGE || b.mode == MD_RING || b.mode == MD_SHOOT || b.mode == MD_CHEER || b.mode == MD_CRAWL)) {
+        float ahead = dot(want, u);
+        if (ahead > .15f) if (Vector3 v = S.nav.lead(t->id, a.pos, t->pos); dot(v, u) < .97f) want = want - u * ahead + v * std::max(ahead, .6f);
+    }
     if (length(want) > 1) want = normalize(want);
     want = want * speed;
     // Something between us and a distant target that local steering cannot see past: commit to a way round
     if ((b.mode == MD_ENGAGE || b.mode == MD_RING || b.mode == MD_FETCH) && d > ideal + 2.8f && t) {
         if (d < b.bestD - .25f) { b.bestD = d; b.noGainT = 0; }
-        else if ((b.noGainT += dt) > 1.1f && b.detourT <= 0 && b.sp == SP_NONE) {
+        else if ((b.noGainT += dt) > 2.5f && b.detourT <= 0 && b.sp == SP_NONE) {
             // keep to one side until it has clearly failed; pick the one nearer the arena's middle first
             if (b.waySide == 0) b.waySide = dot(side, flat(a.pos)) > 0 ? -1.f : 1.f;
             if (++b.wayFails > 3) { b.waySide = -b.waySide; b.wayFails = 0; }

@@ -21,7 +21,7 @@ const Style& styleOf(ActorKind k) {
 
 void AiDeleter::operator()(AiState* a) const { delete a; }
 AiPtr makeAi(uint32_t seed) { AiPtr p(new AiState); p->rng = Rng(seed); return p; }
-void aiSetDifficulty(AiState& ai, float d) { ai.difficulty = std::clamp(d, .3f, 3.f); }
+void aiSetDifficulty(AiState& ai, float d) { ai.difficulty = std::clamp(d, .3f, 3.f); ai.fixedDifficulty = true; }
 bool aiInfo(const AiState& ai, uint16_t actor, AiInfo& out) {
     static const char* names[MD_COUNT] = {"idle", "cheer", "ring", "engage", "flee", "cower", "fetch", "shoot", "crawl", "wander", "limp"};
     auto it = ai.brains.find(actor);
@@ -32,10 +32,17 @@ bool aiInfo(const AiState& ai, uint16_t actor, AiInfo& out) {
 }
 
 void aiStep(AiState& S, SimWorld& w, float dt) {
-    S.world.setArena(w.arena());
+    if (!S.fixedDifficulty) S.difficulty = w.st.run.wave > 0 ? std::min(1.7f, .76f + .04f * w.st.run.wave) : 1.f;
+    if (w.arena() != S.world.arena) { S.world.setArena(w.arena()); S.nav.bake(w, S.world.radius); }
     if ((S.groupT -= dt) <= 0) { aiGroup(S, w, 1 / 15.f); S.groupT = 1 / 15.f; }
     for (auto& a : w.st.actors) {
         if (a.player >= 0 || !a.alive) continue;
+        if (w.st.run.phase == RP_LOBBY) {   // practice dummies: stand, look, take it
+            Intent in; in.yaw = a.yaw; in.blade = {.3f, .1f}; float best = 1e9f;
+            for (auto& p : w.st.actors) if (p.team != a.team && p.alive && length(p.pos - a.pos) < best) best = length(p.pos - a.pos), in.yaw = yawTo(a.pos, p.pos);
+            w.setIntent(a.id, in);
+            continue;
+        }
         auto [it, fresh] = S.brains.try_emplace(a.id);
         Brain& b = it->second;
         if (fresh) {

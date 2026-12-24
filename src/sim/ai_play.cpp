@@ -40,7 +40,7 @@ void defend(AiState& S, SimWorld& w, Brain& b, const Actor& a, float dt) {
     if (ans == Parrier::DODGE) { b.dodgeReady = now + 1.6; b.dodgeT = .12f; b.sw.cancel(); }
     if (ans != Parrier::PARRY) return;
     // The aggressive ones finish what they started
-    if (b.sw.phase == Swinger::WINDUP && b.sw.t > b.sw.req.windup * .6f && st.aggression > .7f) return;
+    if (b.sw.phase == Swinger::WINDUP && b.sw.t > b.sw.req.windup * (b.kind == AK_KNIGHT ? .4f : .6f) && (st.aggression > .7f || b.kind == AK_KNIGHT)) return;
     b.sw.cancel();
     b.wasParrying = true;
 }
