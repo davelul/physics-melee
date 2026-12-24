@@ -210,9 +210,9 @@ struct Gore::Impl {
         if (!full) { if (rng.chance(.45f)) dangleEye(a, head, *b, rng.chance(.5f) ? OG_EYE_L : OG_EYE_R, d * 2.f); bits(OG_SPLINTER, 2, c, head.vel + d * 2.f, 1.4f, .8f, head.actor); return; }
         if (a.skull) return;
         a.skull = true;
-        bits(OG_SKULL, 6, c, head.vel + d * 2.4f + Vector3{0, 1.6f, 0}, 2.2f, bodyScale(head), head.actor);
+        bits(OG_SKULL, 6, c, head.vel + d * 2.2f + Vector3{0, .7f, 0}, 2.0f, bodyScale(head), head.actor);
         if (!(a.organs & (1u << OG_BRAIN_L))) {
-            bits(OG_BRAINBIT, 9, c, head.vel + d * 2.2f + Vector3{0, 1.3f, 0}, 2.0f, 1.1f, head.actor);
+            bits(OG_BRAINBIT, 9, c, head.vel + d * 2.0f + Vector3{0, .7f, 0}, 1.8f, 1.1f, head.actor);
             int ns; const OrganSite* S = organSites(ns);
             spawnSite(a, head, *b, S[rng.i(2)], head.vel + d * 1.4f + Vector3{0, 1.5f, 0});
             a.organs |= 1u << OG_BRAIN_L | 1u << OG_BRAIN_R;
@@ -232,7 +232,7 @@ struct Gore::Impl {
             if (!f || !f->ncap) continue;
             const Cap& c = f->caps[f->ncap - 1];
             Vector3 n = p->x.dir(c.n);
-            int cnt = blood.scaled(std::clamp(c.area * 5200, 10.f, 95.f));
+            int cnt = blood.scaled(std::clamp(c.area * 8500, 16.f, 150.f));
             for (int k = 0; k < cnt; k++) {
                 Vector3 l = lerp(c.c, c.rim[rng.i(c.rims)], sqrtf(rng.f()));
                 float u = rng.f();
@@ -457,7 +457,7 @@ struct Gore::Impl {
                     float drive = amp * pressure;
                     static const float V[PART_COUNT] = {3.4f, 3.4f, 5.4f, 5, 4, 3.3f, 2.4f, 4, 3.3f, 2.4f, 4.3f, 3.4f, 2.2f, 4.3f, 3.4f, 2.2f};
                     float speed = V[p.part] * sqrtf(drive) * (.30f + .70f * hb);
-                    q.acc += dt * 300 * drive * hb * std::clamp(1.2f - blood.load(), .15f, 1.f);
+                    q.acc += dt * 460 * std::min(size + .35f, 1.3f) * drive * hb * std::clamp(1.2f - blood.load(), .15f, 1.f);
                     while (q.acc > 1) {
                         q.acc -= 1;
                         float u = rng.f(), s = rng.f();
@@ -469,11 +469,11 @@ struct Gore::Impl {
                 if (amp > .03f) {                                      // ooze over the lowest edge of the cut
                     int low = 0; float y = 1e9f;
                     for (int j = 0; j < q.rims; j++) { float yy = p.x.apply(q.rim[j]).y; if (yy < y) { y = yy; low = j; } }
-                    if (rng.f() < dt * 55 * amp * size) {
+                    if (rng.f() < dt * 90 * amp * size) {
                         Vector3 at = p.x.apply(lerp(q.rim[low], q.rim[rng.i(q.rims)], rng.f() * .5f));
                         blood.drop(at, p.vel * .9f + n * (.55f * amp) + rng.unit() * .12f, rng.range(.002f, .0055f));
                     }
-                    leak(p, p.x.apply(lerp(q.c, q.rim[low], .8f)), q.radius, amp, (p.attached ? .035f : .024f) * amp * size + p.bleed * .6f, dt, q.smear);
+                    leak(p, p.x.apply(lerp(q.c, q.rim[low], .8f)), q.radius, amp, (p.attached ? .085f : .06f) * amp * size + p.bleed * .6f, dt, q.smear);
                 }
                 q.prev = now; q.age += dt;
             }

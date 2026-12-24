@@ -71,15 +71,15 @@ void Rope::step(float h, const Ground& g, const BodyCol* const* bodies, int nb, 
         if (it & 1) { for (int k = n - 2; k >= 0; k--) if (link[k]) pull(k, k + 1, spacing, 1, .7f); }
         else for (int k = 0; k + 1 < n; k++) if (link[k]) pull(k, k + 1, spacing, 1, .7f);
         for (int k = it & 1; k + 2 < n; k += 2) if (link[k] && link[k + 1]) {      // no sharp kinks
-            float r2 = spacing * 1.45f;
-            if (length(p[k + 2] - p[k]) < r2) pull(k, k + 2, r2, 0, .4f);
+            float r2 = spacing * 1.72f;
+            if (length(p[k + 2] - p[k]) < r2) pull(k, k + 2, r2, 0, .5f);
         }
     }
     if (kind == GUT) for (int k = 0; k + 7 < n; k++) {         // the mesentery gathers it into loops
         bool ok = true;
         for (int j = 0; j < 7; j++) ok &= link[k + j];
-        float rest = spacing * (2.6f + 2.2f * grime[k / 7]);
-        if (ok && length(p[k + 7] - p[k]) > rest) pull(k, k + 7, rest, std::min(.9f * h * 6, .05f), 0);
+        float rest = spacing * (1.9f + 2.4f * grime[k / 7]);
+        if (ok && length(p[k + 7] - p[k]) > rest) pull(k, k + 7, rest, std::min(h * 22, .3f), 0);
     }
     // A chain cannot be longer than itself: keeps fast bodies from stretching it like rubber.
     for (int e = 0; e < 2; e++) if (end[e].held) {

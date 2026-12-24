@@ -144,11 +144,12 @@ OrganShape make(OrganKind k, int var) {
             float t = d.y * 1.35f, w = .040f - .013f * sstep(-.1f, -1, d.y);              // J-shaped sack
             float c = sqrtf(std::max(0.f, 1 - d.y * d.y));
             Vector3 rad = c > 1e-4f ? Vector3{d.x / c, 0, d.z / c} : Vector3{};
-            Vector3 mid{.034f * cosf(t * 1.1f) - .022f, .062f * sinf(t * .9f), 0};
+            auto spine = [](float u) { return Vector3{.034f * cosf(u * 1.1f) - .022f, .062f * sinf(u * .9f), 0}; };
+            Vector3 mid = spine(t), T = normalize(spine(t + .01f) - spine(t - .01f)), N{T.y, -T.x, 0};
             float a = atan2f(rad.z, rad.x);
             float g = 1 - sstep(.0f, .5f, fabsf(sinf(a * 3 + d.y * 4)));
             s = 1 - .34f * g;
-            return mid + rad * (w * powf(c, .8f) * (1 - .05f * g)); }), {222, 146, 116, 255});
+            return mid + (N * rad.x + Vector3{0, 0, rad.z}) * (w * sqrtf(c) * (1 - .05f * g)) + T * (.010f * d.y * d.y * d.y); }), {222, 146, 116, 255});
         add(o, tube({{-.004f, .044f, 0}, {-.012f, .070f, 0}, {-.010f, .094f, -.004f}}, {.0095f, .008f, .0085f}, 8), {200, 96, 86, 255});
         o.cap = {176, 96, 62, 255}; o.soft = 1; break;
     case OG_SPLEEN:
