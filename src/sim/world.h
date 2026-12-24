@@ -55,6 +55,7 @@ struct ActorSim {
     float legScore[2]{1, 1};        // 1 sound, .5 foot gone, 0 useless
     uint16_t prevButtons = 0;
     Vector2 prevBlade{};
+    float bladeV = 0;              // how fast the blade target moves, units/s; input comes in frames, not ticks
     bool kickHit = false;
 };
 

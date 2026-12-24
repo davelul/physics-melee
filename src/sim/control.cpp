@@ -182,8 +182,8 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     s.stumble = std::max(0.f, s.stumble - dt);
 
     // blade speed asked for decides how far the arm reaches
-    float bv = Vector2Distance(a.blade, s.prevBlade) / dt;
-    float want = saturate((bv - 1.6f) / 5);
+    s.bladeV += (Vector2Distance(a.blade, s.prevBlade) / dt - s.bladeV) * ease(dt, 60);
+    float want = saturate((s.bladeV - 1.6f) / 5);
     s.swing = want > s.swing ? s.swing + (want - s.swing) * ease(dt, 30) : std::max(want, s.swing - dt * 3.2f);
     if (crawling) s.swing *= .6f;
     actions(a, c, dt, up > .3f || crawling ? pressed : 0);
