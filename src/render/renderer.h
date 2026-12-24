@@ -20,12 +20,26 @@ struct FrameInput {
     const std::vector<DecalStamp>* newDecals; // stamped into the persistent blood map this frame
     float hurt[MAX_PLAYERS];                 // 0..1 vignette per player slot
 };
+// The five printings (ArenaDef::paper picks one, modulo the count).
+struct Palette {
+    const char* name;
+    Vector3 paper, ink;
+    Vector3 tone; float toneAmount;          // second woodblock; an absolute colour when `night`
+    Vector3 fog; float fogDist;
+    Vector3 blood;
+    bool night;                              // white lines cut out of black
+    float sky;                               // -1 light .. 2 heavy
+};
+const Palette& palette(int paper);
+
 class Renderer {
 public:
     Renderer(); ~Renderer();
     void loadArena(uint16_t id, uint32_t seed);   // call when st.run.arena/seed changes
     void clearDecals();
     void draw(const FrameInput& in, const std::vector<ViewCam>& views);  // renders the 3D views to the current framebuffer
+    // The bare parchment (with plate mark) for menus. Leaves raylib's 2D state intact.
+    void drawPaper(int paper, float time);
     struct Settings { float renderScale = 1; bool shadows = true; int quality = 2; bool gore = true; } settings;
     struct Impl; std::unique_ptr<Impl> im;
 };
