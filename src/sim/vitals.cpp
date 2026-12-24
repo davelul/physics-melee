@@ -5,7 +5,7 @@ namespace {
 constexpr float LITRES = 5.f;
 constexpr float DEAD_BLOOD = .42f, FAINT_BLOOD = .53f;
 // litres/s through a fully severed main vessel of each part (compressed time: a lost leg kills in about 15 s)
-const float ARTERY[PART_COUNT] = {.3f, .45f, .5f, .3f, .11f, .075f, .035f, .11f, .075f, .035f, .24f, .11f, .035f, .24f, .11f, .035f};
+const float ARTERY[PART_COUNT] = {.3f, .45f, .5f, .3f, .15f, .1f, .04f, .15f, .1f, .04f, .36f, .17f, .04f, .36f, .17f, .04f};
 
 const PartId CHILD[PART_COUNT] = {P_NONE, P_NONE, P_NONE, P_NONE, P_LARM_L, P_HAND_L, P_NONE, P_LARM_R, P_HAND_R, P_NONE,
                                   P_SHIN_L, P_FOOT_L, P_NONE, P_SHIN_R, P_FOOT_R, P_NONE};
@@ -230,7 +230,7 @@ void vitalsStep(SimWorld& w, float dt) {
         else if (heart >= .3f) doom(c.rng.range(1.4f, 4.f) * (1.3f - heart * .8f), DC_HEART);
         if (s.isDying && (s.dying -= dt) <= 0) { die(c, w, id, s.cause); if (a->alive) continue; continue; }
         if (a->blood < DEAD_BLOOD) { die(c, w, id, heart > .25f ? DC_HEART : DC_BLOOD); continue; }
-        if (s.shock >= 1) { die(c, w, id, s.cause == DC_FIRE ? DC_FIRE : c.inj[a->piece[P_CHEST]].internal + c.inj[a->piece[P_BELLY]].internal > .02f ? DC_CRUSH : DC_OTHER); continue; }
+        if (s.shock >= 1) { die(c, w, id, s.cause == DC_FIRE ? DC_FIRE : c.inj[a->piece[P_CHEST]].internal + c.inj[a->piece[P_BELLY]].internal > .02f ? DC_CRUSH : s.poison > 0 ? DC_OTHER : DC_BLOOD); continue; }
         a->hp = saturate((a->blood - DEAD_BLOOD) / (1 - DEAD_BLOOD)) * (1 - saturate(s.shock)) * (1 - brain) * (s.isDying ? .15f : 1.f);
         s.lastBlood = a->blood;
     }

@@ -29,7 +29,7 @@ struct PieceInj {
     uint32_t spilled = 0;           // bit per Mat already sent as EV_ORGAN_SPILL
     std::vector<CutSite> sites;
     // bounds of the current flesh, part-local
-    uint32_t meshRev = 0; bool bounds = false; Vector3 lo{}, hi{}, mid{}; float radius = 0;
+    uint32_t meshRev = 0; bool bounds = false; Vector3 lo{}, hi{}, mid{}; float radius = 0, mass = 1;
 };
 struct ActorInj {
     float shock = 0;                // 0..1 systemic trauma, 1 = dead
@@ -52,6 +52,7 @@ struct Track {
     Vector3 entry{}; float depth = 0; bool through = false;
     Vector3 anchorP{}, anchorW{};   // where the blade is held by the flesh: piece-local / weapon-local
     bool hasWound = false; Wound wound;
+    bool soft = false;              // the blade only leans on the body; a real swing may still bite
     bool bone = false;
     float spent = 0, bled = 0;
 };

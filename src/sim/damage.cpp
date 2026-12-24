@@ -8,12 +8,12 @@ CombatState& combatOf(SimWorld& w) { return *w.im->combat; }
 // ------------------------------------------------------------------------------- material tables
 float tissueCost(Mat m) {
     switch (m) {
-    case M_SKIN: return .45f;
-    case M_FAT: return .07f;
-    case M_MUSCLE: return .2f;
-    case M_BONE: return 2.0f;
+    case M_SKIN: return .55f;
+    case M_FAT: return .09f;
+    case M_MUSCLE: return .25f;
+    case M_BONE: return 2.3f;
     case M_MARROW: return .3f;
-    case M_SPINE: return .9f;
+    case M_SPINE: return 1.2f;
     case M_HEART: return .14f;
     case M_ARTERY: return .15f;
     case M_LIVER: case M_KIDNEY: return .08f;
@@ -46,7 +46,6 @@ ArmorMat armorMat(Mat m) {
 }
 // Joule that break the bone inside at once. Lighter blows add up.
 const float BONE_LIMIT[PART_COUNT] = {170, 1e9f, 95, 95, 60, 45, 26, 60, 45, 26, 150, 85, 48, 150, 85, 48};
-// Litres/s when the main artery of a part is open.
 float rayMesh(const CpuMesh& m, Vector3 o, Vector3 d) {   // hit distance along unit d, or 1e9
     float best = 1e9f;
     for (size_t k = 0; k + 2 < m.i.size(); k += 3) {
@@ -80,6 +79,7 @@ PieceInj& injOf(CombatState& c, const Piece& p) {
         if (p.flesh) p.flesh->bounds(in.lo, in.hi);
         in.mid = (in.lo + in.hi) * .5f;
         in.radius = length(in.hi - in.lo) * .5f;
+        in.mass = p.flesh ? std::max(.05f, p.flesh->volume() * 1050) : .05f;
     }
     return in;
 }
@@ -165,15 +165,16 @@ CutSite* makeSite(CombatState& c, const BodyDef& b, const Piece& p, PieceInj& in
     s.o = at; s.u = u; s.v = v; s.n = n; s.used = c.clock; s.id = c.rng.next() | 1u;
     float w = (cu1 - cu0 + 1) * su, h = (cv1 - cv0 + 1) * sv;
     s.u0 = lo[0] + cu0 * su; s.v0 = lo[1] + cv0 * sv;
-    s.cell = std::clamp(std::max(w, h) / 30, .0032f, .02f);
+    s.cell = std::clamp(std::max(w, h) / 28, .0034f, .02f);
     s.nu = std::min(40, (int)ceilf(w / s.cell)); s.nv = std::min(40, (int)ceilf(h / s.cell));
     s.mat.assign((size_t)s.nu * s.nv, M_NONE); s.cut.assign(s.mat.size(), 0);
     float cm2 = s.cell * s.cell * 1e4f;
     for (int j = 0; j < s.nv; j++) for (int i = 0; i < s.nu; i++) {
         Vector3 q = at + u * (s.u0 + (i + .5f) * s.cell) + v * (s.v0 + (j + .5f) * s.cell);
-        if (pieceSdf(b, p, q) >= 0) continue;
-        Mat m = tissueAt(b, p.part, q);
-        if (m == M_NONE) m = M_SKIN;
+        bool gone = false;
+        for (auto& k : p.cuts) gone |= dot(q, k.n) > k.d;
+        Mat m = gone ? M_NONE : tissueAt(b, p.part, q);
+        if (m == M_NONE) continue;
         s.mat[j * s.nu + i] = m; s.total[m] += cm2; s.sumAll += cm2;
     }
     if (s.sumAll <= 0) return nullptr;
@@ -306,7 +307,7 @@ uint32_t sever(CombatState& c, SimWorld& w, uint32_t id, CutSite s, Vector3 vel,
         spill(c, w, id, (Mat)m, cen[m] * (1 / cnt[m]), normalize(Vector3Negate(out) + normalize(vel) * .5f));
         c.inj[nid].spilled |= 1u << m;
     }
-    if (brutal) w.impulse(nid, q->x.pos, normalize(vel) * std::min(6.f, .25f * length(vel)));
+    if (brutal) w.impulse(nid, q->x.pos, normalize(vel) * (injOf(c, *q).mass * std::min(3.5f, .25f * length(vel))));
     // tracks of other blades in this piece refer to rasters that no longer exist
     for (auto& t : c.tracks) if (t.piece == id && t.mode == Track::CUT) t.mode = Track::GHOST, t.t = 0;
     return nid;
@@ -326,7 +327,7 @@ void shatterFrozen(CombatState& c, SimWorld& w, uint32_t id, Vector3 lp) {
     }
     for (auto b : bits) if (Piece* q = w.st.piece(b)) {
         c.inj[b].artery *= .3f;   // frozen shut
-        if (!q->attached) w.impulse(b, q->x.pos, c.rng.unit() * .8f);
+        if (!q->attached) w.impulse(b, q->x.pos, c.rng.unit() * injOf(c, *q).mass);
     }
 }
 
@@ -336,8 +337,10 @@ void credit(SimWorld& w, uint16_t victim, uint16_t attacker) {
     if (attacker && attacker != victim) if (auto* s = w.actorSim(victim)) s->lastHitBy = attacker;
 }
 void bodyImpulse(SimWorld& w, uint32_t id, Vector3 pos, Vector3 imp) {
-    float l = length(imp);
-    if (l > 28) imp = imp * (28 / l);
+    const Piece* p = w.st.piece(id);
+    if (!p) return;
+    float l = length(imp), cap = p->attached ? 28.f : injOf(combatOf(w), *p).mass * 5;   // crumbs must not become bullets
+    if (l > cap) imp = imp * (cap / l);
     if (l > .01f) w.impulse(id, pos, imp);
 }
 void hurtActor(CombatState& c, SimWorld& w, uint16_t victim, float shock, float pain) {
@@ -529,7 +532,7 @@ void bluntTrauma(CombatState& c, SimWorld& w, uint32_t id, Vector3 pos, Vector3 
         for (auto x : bits) { c.inj[x].brain = 1; c.inj[x].spilled &= ~(1u << M_BRAIN); }
         for (size_t k = 0; k < std::min<size_t>(3, bits.size()); k++) if (Piece* q = w.st.piece(bits[k])) {
             spill(c, w, bits[k], M_BRAIN, q->x.inv(pos), normalize(dir + c.rng.unit() * .8f + Vector3{0, .5f, 0}));
-            if (!q->attached) w.impulse(bits[k], q->x.pos, (dir * 2.5f + c.rng.unit() * 2 + Vector3{0, 1, 0}) * (.35f + E * .001f));
+            if (!q->attached) w.impulse(bits[k], q->x.pos, (dir * 2.5f + c.rng.unit() * 2 + Vector3{0, 1, 0}) * injOf(c, *q).mass);
         }
         if (alive) c.act[actor].cause = DC_CRUSH;
     }
@@ -663,7 +666,7 @@ void hurtExplosion(SimWorld& w, Vector3 pos, float radius, float E, uint16_t att
         if (attached && std::find(down.begin(), down.end(), actor) == down.end()) { down.push_back(actor); w.knockdown(actor, .8f + 2 * f); if (status) applyStatus(w, actor, status); }
         const Actor* a = w.st.actor(actor);
         bool tear = torn < 4 && isLimb(p->part) && attached && e > 95 * (a ? toughness(*a) : 1) && !sparedByTeam(w, attacker, actor) && c.rng.chance(.6f);
-        w.impulse(t.id, p->x.pos, dir * std::min(30.f, sqrtf(e) * 1.1f));
+        w.impulse(t.id, p->x.pos, dir * std::min(injOf(c, *p).mass * 7, sqrtf(e) * 1.1f));
         hurtBlunt(w, t.id, p->x.pos - dir * .06f, dir, e * .35f, .08f, attacker);
         if (tear && (p = w.st.piece(t.id))) {
             CutSite s; s.n = normalize(Vector3{0, 1, 0} + c.rng.unit() * .6f);
