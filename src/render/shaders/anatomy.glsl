@@ -139,13 +139,12 @@ ANAT_FN float anat_leg(vec3 p, float y0, float y1, ANAT_OUT(float) lat) {   // p
     } else {
         rx = anat_key(yc, 0.13f, 0.35f, 0.034f, 0.056f); rf = anat_key(yc, 0.13f, 0.35f, 0.036f, 0.047f); rb = anat_key(yc, 0.13f, 0.35f, 0.038f, 0.067f);
     }
-    float H = min(rx, rb) * (y0 > 0.4f && p.y > 0.8f ? 1.0f : 0.94f);
+    float H = min(rx, rb) * (y0 > 0.4f && p.y > 0.8f ? 0.62f : 0.94f);
     float d = anat_sec(p.x - 0.095f, p.z - cz, (p.y - yc) / H, H, rx, rf, rb, lat);
     if (p.z > 0.02f && p.y < 0.60f && p.y > 0.40f) {
         float m = 0.010f * anat_bump(p, vec3(0.095f, 0.505f, 0.052f), vec3(0.040f, 0.055f, 0.04f));
         d -= m; lat -= m;
     }
-    if (y0 > 0.4f && p.y > 0.88f) lat = d;
     return d;
 }
 ANAT_FN float anat_foot(vec3 p, ANAT_OUT(float) lat) {

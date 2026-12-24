@@ -45,7 +45,7 @@ Lattice latticeFor(int limb) {
         case 4: return L(15, 1, 1, .2075f, 0, 1.16f, 1.44f, .028f, {68, 36}, {22, 45, 68}, true, false, 66);
         case 5: return L(15, 1, 1, .215f, 0, .90f, 1.16f, .026f, {60, 32}, {36, 68}, true, true, 55);
         case 6: return L(18, 1, 1.25f, .2135f, .002f, .80f, .90f, .0165f, {72, 50, 30, 14}, {50}, false, true, 45);
-        case 7: return L(18, 1, 1, .095f, 0, .50f, .93f, .031f, {68, 36}, {30, 60}, true, false, 66);
+        case 7: return L(18, 1, 1, .095f, 0, .50f, .93f, .031f, {68, 36}, {26, 50}, true, true, 38);
         case 8: return L(17, 1, 1, .095f, 0, .09f, .50f, .030f, {60, 32}, {36, 68}, true, true, 55);
         default: {
             Lattice l = L(16, 1.1f, 1, .0985f, .040f, -.035f, .108f, .022f, {66, 44, 22}, {22, 44, 66}, false, false, 90);
@@ -134,8 +134,8 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
     std::vector<float> fur(part == P_HEAD ? P.size() : 0);
     for (size_t k = 0; k < fur.size(); k++) { field::vec2 l; field::anat_solid(P[k], part, B, l); fur[k] = l.y; }
     auto surfOf = [&](vec3 c, float phi, float hair) -> uint8_t {
-        if ((phi < -L.capPhi && L.capLow) || (phi > L.capPhi && L.capHigh)) return SURF_CAP;
-        if (part == P_CHEST && c.y > 1.492f && c.x * c.x + (c.z + .012f) * (c.z + .012f) < .036f * .036f) return SURF_CAP;
+        if ((phi < -(limb == 7 ? 66 * DEG2RAD : L.capPhi) && L.capLow) || (phi > L.capPhi && L.capHigh)) return SURF_CAP;
+        if (part == P_CHEST && c.y > 1.492f && c.x * c.x + (c.z + .012f) * (c.z + .012f) < .024f * .024f) return SURF_CAP;
         if (part == P_HEAD) {
             if (hair > .0025f) return SURF_HAIR;
             return c.z > .012f && c.y > 1.553f ? SURF_FACE : SURF_SKIN;
