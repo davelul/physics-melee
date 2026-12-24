@@ -57,7 +57,7 @@ std::shared_ptr<const ArenaDef> arenaGropa(uint16_t id, uint32_t seed) {
         m.vis(box({.55f, .95f, .1f}, .05f, SURF_GOLD, 120), c + V3{0, 1.05f, 1.6f}); m.vis(box({.5f, .28f, .45f}, .05f, SURF_GOLD, 100), c + V3{0, .4f, 1.1f}); m.vis(spectator(9), c + V3{0, .35f, 1.1f}, PI); for (float s : {-1.f, 1.f}) m.vis(folk[r.i(14)], c + V3{s * 1.3f, .1f, 1.2f}, PI);
     }
     for (int k = 0; k < 8; k++) { float a = k * PI / 4 + PI / 8; m.vis(torch(), polar(a, R - .02f, 1.55f), a + PI); if (k % 2 == 0) { m.vis(banner(.95f, 1.7f, (k / 2 + seed) % 4, seed + k), polar(a + .26f, R - .1f, 2.45f), a + .26f + PI); m.vis(banner(.95f, 1.7f, (k / 2 + seed) % 4, seed + k), polar(a - .26f, R - .1f, 2.45f), a - .26f + PI); } else { m.vis(chain(polar(a + .2f, R - .06f, 2.3f), polar(a + .2f, R - .06f, 1.1f), .16f, .014f)); m.vis(skull(.24f, 8), polar(a + .2f, R - .12f, .95f), a + PI); } }
-    m.castle({-52, -4, 72}, 2.5f, 1.25f); m.mountains(105, 10, 34, 118); m.ground(R + 6, 100, -2.5f, SURF_CLOTH, 120); m.sun({.55f, .33f, .62f}, 150, 11, 26, true);
+    m.castle({-52, -4, 72}, 2.5f, 1.25f); m.mountains(105, 10, 34, 118); m.ground(R + 6, 100, -2.5f, SURF_CLOTH, 120);
 
     m.players(-7.5f);
     for (float s : {0.f, -.2f, .2f}) { m.enemy(polar(G[0] + s, 10.3f).x, polar(G[0] + s, 10.3f).z); m.enemy(polar(G[1] + s, 10.3f).x, polar(G[1] + s, 10.3f).z); m.enemy(polar(G[3] + s, 10.3f).x, polar(G[3] + s, 10.3f).z); }
@@ -109,7 +109,7 @@ std::shared_ptr<const ArenaDef> arenaSlaktehuset(uint16_t id, uint32_t seed) {
     for (int k = 0; k < 7; k++) for (float s : {-1.f, 1.f}) { float u = k / 6.f; m.vis(beam({-X - .4f, H + 4.4f - u * 4.3f, s * u * (Z + .3f)}, {X + .4f, H + 4.4f - u * 4.3f, s * u * (Z + .3f)}, .12f, .12f)); if (k > 3) { int n = 8; for (int q = 0; q < n; q++) { float x0 = lf(-X - .4f, X + .4f, (q + .5f) / n); if (r.chance(.75f)) m.vis(box({(X + .4f) / n - .02f, .025f, .82f}, 0, SURF_WOOD, 60), {V3{x0, H + 4.5f - (u - .083f) * 4.3f, s * (u - .083f) * (Z + .3f)}, quatAxis({1, 0, 0}, s * .386f)}); } } }
     for (float z : {-5.2f, 5.2f}) { m.vis(beam({-X, H - .35f, z}, {X, H - .35f, z}, .09f, .16f, SURF_METAL)); for (float x : TR) m.vis(beam({x, H - .3f, z}, {x, H, z}, .07f, .07f, SURF_METAL)); }
     // the giant bone saw nobody asked about and the window light
-    m.mountains(95, 6, 18, 110); m.ground(X + 3, 95, -.6f, SURF_CLOTH, 118); m.sun({-.42f, .72f, -.36f}, 150, 9, 20, false); m.spruces(36, 26, 60, 8, 15, -.6f);
+    m.mountains(95, 6, 18, 110); m.ground(X + 3, 95, -.6f, SURF_CLOTH, 118); m.spruces(36, 26, 60, 8, 15, -.6f);
 
     m.players(-7.6f);
     for (float s : {-1.f, 1.f}) for (float z : {-1.6f, 0.f, 1.6f}) m.enemy(s * 11, z); for (float x : {-3.f, 0.f, 3.f}) m.enemy(x, 8.4f);
@@ -158,7 +158,7 @@ std::shared_ptr<const ArenaDef> arenaKlosteret(uint16_t id, uint32_t seed) {
         if (brk > 0 && r.chance(.8f)) { V3 f = c + V3{-s * r.range(1.2f, 1.6f), .36f, r.range(-.9f, .9f)}; bool ok = true; for (auto& t : m.taken) if (hypotf(t.x - f.x, t.z - f.z) < t.r + .6f && t.r != .7f) ok = false; if (ok && k) { m.prop(PROP_COLUMN, f, r.range(0, PI)); m.block(f.x, f.z, .6f); } }
     }
     for (int q = 0; q < 2; q++) for (int k = 0; k < 3; k++) if (hs[q][k] <= 0 && (hs[q][k + 1] <= 0 || r.chance(.5f))) { float s = q ? 1.f : -1.f; CpuMesh a = arch(1.4f, .1f, .42f, .55f, false, r.next(), hs[q][k + 1] <= 0 ? 1.f : .45f); m.vis(a, {{s * 5.3f, 5.2f, (CZ[k] + CZ[k + 1]) * .5f}, quatYaw(PI / 2)}); }
-    m.castle({-60, -3, 60}, 2.3f, 1.2f); m.mountains(100, 14, 40, 120); m.ground(R, 98, -.05f, SURF_CLOTH, 126); m.spruces(70, 24, 70, 8, 17); m.sun({.35f, .34f, .75f}, 150, 15, 30, false);
+    m.castle({-60, -3, 60}, 2.3f, 1.2f); m.mountains(100, 14, 40, 120); m.ground(R, 98, -.05f, SURF_CLOTH, 126); m.spruces(70, 24, 70, 8, 17);
     for (int k = 0; k < 5; k++) { float a = r.range(0, 6.28f), d = r.range(16.5f, 21); m.vis(deadTree(r.range(5, 8), r.next()), polar(a, d)); }
 
     m.players(-8.4f);
@@ -194,7 +194,7 @@ std::shared_ptr<const ArenaDef> arenaGalgehaugen(uint16_t id, uint32_t seed) {
     auto cage = buildPropMesh(PROP_CAGE);
     for (int k = 0; k < 3; k++) { float a = PI / 2 * k + r.range(-.2f, .2f) - PI / 2 + (k == 1 ? PI : 0); if (k == 1) a = PI + r.range(-.2f, .2f); V3 b = polar(a, 12.2f); b.y = H(b.x, b.z); m.vis(beam(b - up * .4f, b + up * 4.4f, .24f, .24f)); V3 in = polar(a, -1.4f); m.vis(beam(b + up * 4.2f, b + up * 4.2f + in, .18f, .18f)); m.vis(beam(b + up * 3.4f, b + up * 4.2f + in * .55f, .13f, .13f)); V3 c = b + in * .95f + up * 3.0f; m.vis(chain(b + in * .95f + up * 4.1f, c + up * .62f, .14f, .013f)); m.vis(cage, c, a); m.vis(ribcage(.6f, r.next()), c - up * .5f, a + PI); m.vis(skull(.22f, 9), c + up * .22f, a + PI); m.colCyl(b, .16f, 4.4f); m.block(b.x, b.z, .5f); }
     for (int k = 0; k < 4; k++) { float a = k * PI / 2 + .55f + r.range(-.1f, .1f); V3 b = polar(a, R + r.range(2.2f, 5)); m.vis(beam(b - up * 1, b + up * 5, .16f, .16f)); m.vis(wheel(.85f, 8), {b + up * 5.05f, QuaternionMultiply(quatYaw(a), quatAxis({1, 0, 0}, PI / 2 - .25f))}); m.vis(ribcage(.8f, r.next()), {b + up * 5.2f, quatAxis({1, 0, 0}, 1.4f)}); m.vis(crow(r.next()), b + up * 5.2f + V3{.5f, 0, 0}, r.range(0, 6)); }
-    m.ground(R + .5f, 100, -.35f, SURF_CLOTH, 105); m.mountains(100, 12, 36, 95); m.sun({-.55f, .42f, .66f}, 150, 15, 28, false, seed & 1); m.spruces(60, 24, 75, 8, 17, -.4f); for (int k = 0; k < 9; k++) m.vis(deadTree(r.range(6, 11), r.next()), polar(k * .7f + r.range(-.2f, .2f), r.range(17, 24), -.35f));
+    m.ground(R + .5f, 100, -.35f, SURF_CLOTH, 105); m.mountains(100, 12, 36, 95); m.spruces(60, 24, 75, 8, 17, -.4f); for (int k = 0; k < 9; k++) m.vis(deadTree(r.range(6, 11), r.next()), polar(k * .7f + r.range(-.2f, .2f), r.range(17, 24), -.35f));
 
     m.players(-8.6f); for (float g : {PI / 4, -PI / 4}) for (float s : {-.16f, 0.f, .16f}) { V3 e = polar(g + s, 11.8f); m.enemy(e.x, e.z); } for (float g : {PI * .75f, -PI * .75f}) { V3 e = polar(g, 11.8f); m.enemy(e.x, e.z); }
     m.block(0, 0, 2.6f); V3 p;
