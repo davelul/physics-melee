@@ -131,9 +131,9 @@ WeaponFeel weaponFeel(const WeaponDef& d) {
     bool two = d.twoHanded;
     float armI = two ? .24f : .10f, L = d.cls == WC_FLAIL ? d.length * .7f : d.length;
     w.inertia = d.mass * (d.com * d.com + .078f * L * L) + armI;
-    w.torque = (two ? 43.f : 29.f) * (.4f + .6f * d.speed);
+    w.torque = (two ? 40.f : 23.f) * (.4f + .6f * d.speed);
     // long shafts are held with the hands apart: more leverage
-    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 1.85f;
+    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 2.2f;
     w.force = (two ? 520.f : 340.f) * d.speed;
     w.massEff = d.mass + (two ? 3.4f : 2.2f);
     w.maxSpin = 26;

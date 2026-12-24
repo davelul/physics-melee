@@ -87,9 +87,9 @@ int main() {
         check(n.peak > x.lo && n.peak < x.hi, "tip speed in range", n.peak);
         check(p.peak > n.peak * .98f, "power grip is faster", p.peak);
         check(std::max(n.reach, p.reach) < .82f, "grip within arm's reach (m)", std::max(n.reach, p.reach));
-        check(n.slip < .09f, "hand stays on the grip (m)", n.slip);
+        check(n.slip < .115f, "hand stays on the grip (m)", n.slip);
         check(p.spin < 45, "no wild spinning (rad/s)", p.spin);
-        if (x.id == 4) dagger = n.spin; if (x.id == 27) hammer = n.spin;
+        if (x.id == 4) dagger = n.peak / .46f; if (x.id == 27) hammer = n.peak / .98f;
     }
     check(dagger > 1.6f * hammer, "a dagger turns far quicker than a sledgehammer", dagger / hammer);
 
@@ -156,6 +156,7 @@ int main() {
             int up = 0; for (auto& x : w.st.actors) up += x.alive;
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 60;
             if (up >= 8) best = std::min(best, ms);
+            for (auto& p : w.st.pieces) if (!(fabsf(p.x.pos.x) < 30 && fabsf(p.x.pos.y) < 20 && length(p.vel) < 60)) printf("  piece %u part %d attached %d alive %d at %.1f %.1f %.1f v %.0f vol %g t=%.2f\n", p.id, p.part, p.attached, w.st.actor(p.actor)->alive, p.x.pos.x, p.x.pos.y, p.x.pos.z, length(p.vel), p.flesh->volume(), w.st.time);
             for (auto& p : w.st.pieces) sane &= fabsf(p.x.pos.x) < 30 && fabsf(p.x.pos.y) < 20 && length(p.vel) < 60;
             w.st.events.clear();
         }

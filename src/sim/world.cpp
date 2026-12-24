@@ -119,7 +119,7 @@ void SimWorld::Impl::makePieceBody(Piece& p, Vector3 vel, Vector3 ang, uint32_t 
     bs.mMassPropertiesOverride.mMass = std::max(0.05f, pi.mass * frac);
     bs.mCollisionGroup = CollisionGroup(filter, group, 0);
     bs.mFriction = 0.9f; bs.mRestitution = 0.05f; bs.mAngularDamping = 0.6f; bs.mLinearDamping = 0.1f;
-    bs.mMaxAngularVelocity = 40; bs.mLinearVelocity = J(vel); bs.mAngularVelocity = J(ang);
+    bs.mMaxAngularVelocity = 40; bs.mMaxLinearVelocity = 40; bs.mLinearVelocity = J(vel); bs.mAngularVelocity = J(ang);
     bs.mNumVelocityStepsOverride = 8; bs.mUserData = p.id;
     pb[p.id] = {bi().CreateAndAddBody(bs, EActivation::Activate), R(sh->GetCenterOfMass()), group};
 }
@@ -458,7 +458,11 @@ ActorSim* SimWorld::actorSim(uint16_t id) { auto it = im->acts.find(id); return 
 void SimWorld::impulse(uint32_t id, Vector3 pt, Vector3 imp) {
     auto it = im->pb.find(id);
     if (it == im->pb.end()) return;
-    im->bi().AddImpulse(it->second.body, J(imp), J(pt));
+    {   // a splinter must not leave like a bullet
+        BodyLockRead l(im->phys->GetBodyLockInterfaceNoLock(), it->second.body);
+        float dv = length(imp) * l.GetBody().GetMotionProperties()->GetInverseMass();
+        im->bi().AddImpulse(it->second.body, J(dv > 14 ? imp * (14 / dv) : imp), J(pt));
+    }
     // A living body answers: the struck part gives way for a moment and the whole fighter is moved a little.
     const Piece* p = st.piece(id); Actor* a = p && p->attached ? st.actor(p->actor) : nullptr;
     if (!a || !a->alive) return;

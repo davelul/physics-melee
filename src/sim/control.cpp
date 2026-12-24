@@ -585,7 +585,7 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
     }
     const float acc = ft.force * str / ft.massEff;
     Vector3 er = tg.pos - e.x.pos; float el = length(er);
-    Vector3 des = (el > 1e-5f ? er * (std::min({20 * el, sqrtf(2 * acc * el), 9.f}) / el) : Vector3{}) + s.vel;
+    Vector3 des = (el > 1e-5f ? er * (std::min({20 * el, sqrtf(2 * acc * el), 6.5f}) / el) : Vector3{}) + s.vel;
     // velocities at the grip are taken over the whole tick (chords, not tangents) so a fast blade does not creep outward
     auto turn = [&](Vector3 r, Vector3 w_, float t) { float l = length(w_); return l < 1e-4f ? r : Vector3RotateByAxisAngle(r, w_ / l, l * t); };
     Vector3 grip = v - (rc - turn(rc, R(bi().GetAngularVelocity(wp.body)), -dt)) / dt;
@@ -623,7 +623,7 @@ void SimWorld::Impl::drive(float dt) {
             if (c.hasTarget) { fv = limit((tc - c.target[p].apply(b.com)) / dt, 16); fo = limit(angVelTo(c.target[p].rot, t[p].rot, 1 / dt), 30); }
             const float gain = 40;
             Vector3 tv = limit((tc - pc->x.apply(b.com)) * gain, 9) + fv, to = limit(angVelTo(pc->x.rot, t[p].rot, gain), 18) + fo;
-            float mix = 1 - expf(-dt * 100 * str * str);
+            float mix = 1 - expf(-dt * (p >= P_UARM_L && p <= P_HAND_R ? 150 : 100) * str * str);
             v = lerp(v, tv, mix); v.y += G * dt * std::min(1.f, str * 1.5f);
             bi().SetLinearAndAngularVelocity(b.body, J(v), J(lerp(o, to, mix)));
         }
