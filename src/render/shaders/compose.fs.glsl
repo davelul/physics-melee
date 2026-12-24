@@ -3,42 +3,45 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNid, uDepth, uAo;
 
+float cloudField(vec3 q, float fine) { return nzs(q * 1.2) * .56 + nzs(q * 2.7 + 4.) * .28 + mix(.5, nzs(q * 5.6 + 9.), fine) * .16; }
 vec3 sky(vec3 dir) {
-    float el = dir.y, az = atan(dir.x, dir.z), t = uCam.w;
+    float el = dir.y, az = atan(dir.x, dir.z), t = uCam.w, ls = uScreen.w, px = uScreen.z;
     bool inv = uPaper.w > .5;
-    float px = uScreen.z;
     vec3 sunD = uSun.xyz;
     float sa = acos(clamp(dot(dir, sunD), -1., 1.));
-    // cloud field, drifting and slowly boiling
-    vec3 q = vec3(dir.xz / (abs(el) + .22) * 1.5 + vec2(t * .010, t * .004), t * .012);
-    float f = nz(q * 1.3) * .55 + nz(q * 2.9 + 4.) * .28 + nz(q * 6.1 + 9.) * .17;
-    float f2 = nz(q * 1.3 + vec3(sunD.x, sunD.z, 0.) * .35) * .55 + nz(q * 2.9 + 4. + vec3(sunD.x, sunD.z, 0.) * .35) * .28 + nz(q * 6.1 + 9.) * .17;
-    float cl = smoothstep(.48, .62, f), under = sat((f - f2) * 5. + .45);
-    float D = mix(.30 + .16 * el, mix(.06, .72, under), cl);
-    D += uFog.w * .12;
-    // strokes run level and swell round the clouds
-    vec3 P = vec3(az, el, 0.);
-    float bend = (f - .5) * .20 * cl;
-    float sp = 6.2 * uScreen.w, u = el + bend + .012 * sin(az * 5. + 1.);
-    float s = px * sp * 1.05;
-    float i = floor(u / s), d = abs(fract(u / s) - .5);
-    float pr = nz(vec3(az * 14., i * .37, 2.)) - .5;
-    float want = inv ? 1. - D : D;
-    if (inv) want *= .5;
-    float w = want * .82 + pr * .35;
-    float k = w <= 0. ? 0. : barAA(d * sp, w * .5 * sp);
+    // cloud field on a dome, drifting and slowly boiling; the lit side is found by looking a little toward the sun
+    vec3 q = vec3(dir.xz / (max(el, 0.) + .30) * 1.35 + vec2(t * .012, t * .005), t * .010);
+    float fine = smoothstep(.02, .35, el), f = cloudField(q, fine), f2 = cloudField(q + vec3(sunD.xz * .16, 0.), fine);
+    float hv = .57 - uFog.w * .035, cl = smoothstep(hv - .015, hv + .025, f), under = sat((f2 - f) * 7. + .42);
+    float body = smoothstep(hv, hv + .12, f), D = mix(.05 + .13 * smoothstep(.15, .9, el), mix(.0, .74, under * body), cl);
+    D += uFog.w * .05 * (1. - cl);
+    // level strokes that swell over the clouds
+    float u = el + (f - hv) * .22 * cl + .010 * sin(az * 5. + 1.) + .004 * sin(az * 17.);
+    float s = px * 7.2 * ls, x = u / s, i = floor(x), fw = max(fwidth(x), 1e-3);
+    fw = fw > .9 ? .2 : fw;
+    float d = abs(x - i - .5), pr = nz(vec3(az * 9., i * .37, 2.)) - .5 + .6 * (nz(vec3(az * 26., i * .71, 6.)) - .5);
+    float want = inv ? mix(.10, .52, cl * (1. - under)) : D;
+    float w = want * .95 + pr * .34, k = w <= 0. ? 0. : barAA(d / fw, w * .5 / fw);
+    { float x2 = (az * .8 + el * .7 + (f - hv) * .15) / s, f3 = max(fwidth(x2), 1e-3), w2 = (want - .42) * 1.1 + pr * .2; if (w2 > 0. && f3 < .9) k = max(k, barAA(abs(fract(x2) - .5) / f3, w2 * .5 / f3)); }
+    k = max(k, (inv ? .35 : .8) * smoothstep(1.9 * ls, .7 * ls, abs(f - hv) / max(fwidth(f), .0011)) * step(.25, nz(q * 9.)) * fine);             // scalloped cloud edge
     // rays of glory
-    float ra = atan(dot(dir, normalize(cross(sunD, vec3(0., 1., 0.)))), dot(dir, normalize(cross(cross(sunD, vec3(0., 1., 0.)), sunD))));
-    float n = 96., rx = abs(fract(ra / 6.2832 * n) - .5), ri = floor(ra / 6.2832 * n);
-    float len = .35 + .75 * hash1(ri + 3.), wr = .34 * smoothstep(len, .15, sa) ;
-    float ray = barAA(rx * sa * 6.2832 / n / px, wr * sa * 6.2832 / n / px) * step(.075, sa) * (1. - cl * .8);
-    k = mix(k, 0., smoothstep(.62, .2, sa) * (1. - cl));
-    k = max(k, ray);
-    if (!inv) k = max(k, barAA(abs(sa - .070) / px, 1.1 * uScreen.w));
-    if (sa < .068) k = inv ? 1. : 0.;
-    vec3 base = mix(uPaper.rgb, uPaper.rgb * uTone.rgb, uTone.w * .7 * smoothstep(.45, .5, D) * (inv ? 0. : 1.));
-    vec3 c = mix(base, uInk.rgb, k * (inv ? .75 : .62));
-    return mix(uFog.rgb, c, smoothstep(-.02, .20, el) * .9);
+    vec3 sx = normalize(cross(sunD, vec3(0., 1., .01))), sy = cross(sx, sunD);
+    float ra = atan(dot(dir, sx), dot(dir, sy)), n = 88., rx = abs(fract(ra / 6.2832 * n) - .5), ri = floor(ra / 6.2832 * n);
+    float len = .16 + .55 * hash1(ri + 3.), wr = .30 * sat(1. - sa / len);
+    k *= smoothstep(.10, .45, sa) * .999 + .001;
+    k = max(k, barAA(rx * sa * 6.2832 / n / px, wr * sa * 6.2832 / n / px) * step(.082, sa));
+    float disc = barAA(abs(sa - .068) / px, 1.2 * ls);
+    if (inv) {      // moon and stars
+        k = max(k, 1. - smoothstep(.066, .068, sa)); 
+        if (sa < .066) k -= .8 * smoothstep(.5, .56, nz(vec3(ra * 1.5, sa * 60., 3.)));
+        vec2 g = vec2(az * 26. * max(.2, sqrt(1. - el * el)), el * 26.), c = floor(g), o = fract(g) - .5;
+        float h = hash2(c + 91.); vec2 st = o - (vec2(hash2(c + 7.), hash2(c + 13.)) - .5) * .7;
+        float ps = px * 26., tw = .6 + .4 * sin(t * 3. + h * 90.);
+        if (h > .80) k = max(k, (max(barAA(abs(st.x) / ps, .5) * smoothstep(.09, .02, abs(st.y)), barAA(abs(st.y) / ps, .5) * smoothstep(.09, .02, abs(st.x)))) * tw * (1. - cl));
+    } else { k = max(k, disc); if (sa < .066) k = barAA(abs(sa - .058) / px, .5 * ls); }
+    vec3 base = inv ? uPaper.rgb : mix(uPaper.rgb, uPaper.rgb * uTone.rgb, uTone.w * .45 * smoothstep(.36, .42, D));
+    vec3 c = mix(base, uInk.rgb, sat(k) * (inv ? .55 : .50));
+    return mix(uFog.rgb, c, smoothstep(-.02, .16, el) * .92);
 }
 
 void main() {

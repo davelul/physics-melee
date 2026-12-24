@@ -18,6 +18,7 @@ const float PI = 3.14159265;
 
 vec4 nz4(vec3 p) { return textureLod(uNoise, p / 32., 0.); }     // value noise, features ~1 unit
 float nz(vec3 p) { return textureLod(uNoise, p / 32., 0.).r; }
+float nzs(vec3 p) { vec3 i = floor(p - .5), f = p - .5 - i; return nz(i + .5 + f * f * (3. - 2. * f)); }     // no facets, for large shapes
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 float hash2(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float sat(float x) { return clamp(x, 0., 1.); }

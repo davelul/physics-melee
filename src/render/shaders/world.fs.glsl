@@ -71,16 +71,20 @@ float bloodMask(vec3 p, vec3 n) {
         if (crush) L = C.w * .3;
         float grow = 1. - exp(-D.y * .7);
         float de = length(r - C.xyz * clamp(dot(r, C.xyz), -L, L));
-        float R = (.010 + .022 * grow + .03 * uObj.w) * (crush ? .8 : 1.);
-        m = max(m, smoothstep(R, R * .55, de + n1 * .016 + n2 * .02));
-        if (r.y < .01) {
-            vec3 T = normalize(cross(B.xyz, vec3(0., -1., 0.)) + vec3(1e-4, 0., 0.));
-            float lane = dot(r, T) + (nz(vec3(D.z, p.y * 22., 0.)) - .5) * .016, span = L * abs(dot(C.xyz, T)) + D.x + .006;
-            float wd = .0095, li = floor(lane / wd), h = hash2(vec2(li, D.z));
-            if (abs(lane) < span + .004 && h > .3) {
-                float len = grow * (.03 + .34 * h * h * h) * (.6 + min(B.w * 12., 1.2)), al = -r.y / len;
-                float hw = (.0011 + .0016 * h) * (1. - .45 * al) + .0016 * smoothstep(.86, .95, al);
-                if (al < 1.) m = max(m, smoothstep(hw + .0007, hw - .0004, abs(lane - (li + .5) * wd)));
+        float R = (.006 + .010 * grow + .022 * uObj.w * uObj.w) * (crush ? .8 : 1.);
+        m = max(m, smoothstep(R, R * .55, de + n1 * .012 + n2 * .010));
+        // runs: each lane starts at the lower lip of the wound, wanders, and ends in a bead
+        vec3 T = normalize(cross(B.xyz, vec3(0., -1., 0.)) + vec3(1e-4, 0., 0.));
+        float eT = dot(C.xyz, T), span = (A.w < .5 ? L * abs(eT) : 0.) + D.x + .003;
+        float raw = dot(r, T), y0 = A.w < .5 && abs(eT) > .15 ? C.y * clamp(raw / eT, -L, L) : 0.;
+        float al0 = y0 - r.y;
+        if (al0 > -.004 && abs(raw) < span + .012) {
+            float lane = raw + (nz(vec3(D.z, p.y * 26., 0.)) - .5) * .020 * smoothstep(0., .05, al0) + (nz(vec3(D.z + 5., p.y * 90., 0.)) - .5) * .003;
+            float wd = .0125, li = floor(lane / wd), h = hash2(vec2(li, D.z)), c = (li + .3 + .4 * hash2(vec2(li, D.z + 3.))) * wd;
+            if (h > .42 && abs(c) < span) {
+                float hh = (h - .42) / .58, len = grow * (.02 + .30 * hh * hh * hh) * (.6 + min(B.w * 12., 1.2)), al = al0 / len;
+                float hw = (.0009 + .0022 * hh) * (1. - .55 * al) + (.0012 + .001 * hh) * smoothstep(.80, .93, al) * sqrt(sat((1. - al) * 12.));
+                if (al < 1.) m = max(m, smoothstep(hw + .0006, hw - .0004, abs(lane - c)));
             }
         }
     }
@@ -277,7 +281,9 @@ void main() {
         float mott = nz(vW * 1.7) * .6 + nz(vW * 6.3) * .4;
         D += (mott - .5) * .30;
         float cr = abs(nz(vW * 2.3 + 11.) + .35 * nz(vW * 9.) - .68), pick = nz(vW * .55 + 5.);
-        extra = smoothstep(.022, .008, cr) * smoothstep(.56, .66, pick) * smoothstep(26., 10., dist);
+        extra = smoothstep(.016, .004, cr) * smoothstep(.60, .72, pick) * smoothstep(16., 7., dist) * .8;
+        // a few pits and ticks of the burin on bare stone
+        float tick = nz(vW * vec3(34., 34., 34.)); extra = max(extra, smoothstep(.80, .86, tick) * smoothstep(9., 4., dist) * .7);
 #endif
         D = D * .9 + .02;
     } else if (surf == 13) { base = mix(vec3(1., .80, .38), vec3(1., .96, .8), .5 + .5 * sin(uCam.w * 9. + hp.x * 30.) * nz(hp * 30. + uCam.w * 2.)); D = 0.; ao = 1.; }
@@ -344,7 +350,11 @@ void main() {
     D *= 1. - .75 * fog;
     D = sat(D);
     float want = inv ? 1. - D : D;
-    if (inv) want = want * .86 - .02;
+#ifdef DYN
+    if (inv) want = want * .92 - .04;
+#else
+    if (inv) want = min(want * .62 - .06, .52);      // scenery stays dark so that the lit figures carry the picture
+#endif
     float k = engrave(hp, U1, U2, U3, ln, lv, px, want, sp * (1. + .25 * fog));
     float block = smoothstep(.34, .42, D + (nz(hp * 7.) - .5) * .10);        // the second woodblock
     if (inv) { extra *= 1.; k = max(k * (1. - extra), 0.); base = mix(base, base * .0 + uTone.rgb, uTone.w * (1. - block)); }

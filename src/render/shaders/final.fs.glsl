@@ -29,7 +29,7 @@ void main() {
     float dark = 1. - inkLuma(c) / max(inkLuma(inv ? uInk.rgb : uPaper.rgb), .01);
     if (!inv) {
         c = mix(c, uPaper.rgb, smoothstep(.62, .85, pt.r) * smoothstep(.55, .9, dark) * .30);   // dry spots in the solids
-        c *= mix(vec3(1.), vec3(.90, .84, .74), pt.b * .75);
+        c *= mix(vec3(1.), uTone.rgb / max(uTone.r, max(uTone.g, uTone.b)) * .95, pt.b * .62);
         c *= 1. - .10 * pt.g - .07 * (pt.r - .5);
     } else {
         c = mix(c, uPaper.rgb, smoothstep(.58, .85, pt.r) * .22);
@@ -47,7 +47,7 @@ void main() {
     if (hurt > .005) {
         float ang = atan(q.y, q.x), rr = max(abs(q.x), abs(q.y));
         float tend = nz(vec3(ang * 7., rr * 2.2, uCam.w * .6)) * .5 + nz(vec3(ang * 21., rr * 4., uCam.w * .5 + 5.)) * .25 + nz(vec3(vUv * vec2(asp, 1.) * 34., 3.)) * .12;
-        float e = rr + tend * .62 - (1.36 - .58 * hurt);
+        float e = rr + tend * .62 - (1.40 - .46 * hurt);
         float a = smoothstep(0., .035, e);
         vec3 blot = mix(uBlood.rgb * .85, uInk.rgb * (inv ? .1 : 1.) + (inv ? vec3(.10, 0., 0.) : vec3(0.)), smoothstep(.05, .30, e));
         blot *= .9 + .2 * pt.r;
