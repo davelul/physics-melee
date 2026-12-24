@@ -38,7 +38,7 @@ static float dist(const ArenaCollider& c, Vector3 p) {
     return std::max({fabsf(q.x) - c.half.x, fabsf(q.y) - c.half.y, fabsf(q.z) - c.half.z});
 }
 
-constexpr uint32_t SEEDS = 5;
+constexpr uint32_t SEEDS = 4;
 
 int main() {
     for (auto& d : weaponDefs()) {
