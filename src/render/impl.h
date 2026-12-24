@@ -63,7 +63,7 @@ struct Renderer::Impl {
     struct Keyed { GpuMesh g; uint32_t rev = 0, used = 0; };
     std::unordered_map<const CpuMesh*, Shared> bodyMeshes;     // immutable, shared between identical bodies
     std::unordered_map<uint64_t, Keyed> extraMeshes;
-    struct Model { GpuMesh g; Vector3 tipTop{}, tipBottom{}; };
+    struct Model { GpuMesh g; };
     std::unordered_map<uint32_t, Model> models;                // weapons, props, projectiles, loot
     uint32_t frame = 0;
     std::deque<Matrix> linkMats;
@@ -87,7 +87,7 @@ struct Renderer::Impl {
     void setupQuad(Stream& s, std::initializer_list<int> comps);
     void loadShadow(int size);
     const GpuMesh* bodyMesh(const std::shared_ptr<const CpuMesh>& m);
-    const Model& model(uint32_t kind, uint32_t id);            // kind: 0 weapon, 1 prop, 2 projectile, 3 armour piece, 4 builtin
+    const Model& model(uint32_t kind, uint32_t id);            // kind: 0 weapon, 1 prop, 2 projectile, 3 armour piece, 4 builtin, 5 flail ball
     void evict();
 
     // scene.cpp

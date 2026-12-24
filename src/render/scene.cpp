@@ -33,23 +33,7 @@ static CpuMesh torus(float R, float r, float stretch, int seg, int tube, uint8_t
     }
     return m;
 }
-static CpuMesh spikedBall(bool spikes) {
-    CpuMesh m = meshEllipsoid({1, 1, 1}, 18, 12, SURF_METAL);
-    if (spikes) for (int k = 0; k < 14; k++) {
-        float y = 1 - 2 * (k + .5f) / 14, a = k * 2.39996f, r = sqrtf(1 - y * y);
-        Vector3 d{r * cosf(a), y, r * sinf(a)}, u = normalize(cross(d, fabsf(d.y) < .9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0})), w = cross(d, u);
-        for (int s = 0; s < 5; s++) {
-            float t0 = 2 * PI * s / 5, t1 = 2 * PI * (s + 1) / 5;
-            Vector3 p0 = d * .9f + (u * cosf(t0) + w * sinf(t0)) * .26f, p1 = d * .9f + (u * cosf(t1) + w * sinf(t1)) * .26f, tip = d * 1.75f;
-            Vector3 n = normalize(cross(p1 - p0, tip - p0));
-            if (dot(n, p0 + p1 - d * 1.8f) < 0) { n = Vector3Negate(n); std::swap(p0, p1); }
-            uint32_t b = (uint32_t)m.v.size();
-            for (Vector3 p : {p0, p1, tip}) { m.v.push_back({p, n, SURF_METAL, 128}); m.i.push_back(b++); }
-        }
-    }
-    return m;
-}
-enum Builtin { BI_ROD, BI_LINK, BI_BALL, BI_SPIKED };
+enum Builtin { BI_ROD, BI_LINK };
 
 const Renderer::Impl::Model& Renderer::Impl::model(uint32_t kind, uint32_t id) {
     uint32_t key = kind << 24 | id;
@@ -63,17 +47,10 @@ const Renderer::Impl::Model& Renderer::Impl::model(uint32_t kind, uint32_t id) {
         BodyDef b;
         for (int p = 0; p < PART_COUNT && m.empty(); p++) if (armorDef((uint16_t)id).parts & (1u << p)) if (auto a = buildArmor(b, (PartId)p, (uint16_t)id)) m = *a;
         Vector3 lo, hi; if (!m.empty()) { m.bounds(lo, hi); for (auto& v : m.v) v.p -= (lo + hi) * .5f; }
-    } else m = id == BI_ROD ? unitRod() : id == BI_LINK ? torus(.62f, .22f, 1.45f, 14, 6, SURF_METAL) : spikedBall(id == BI_SPIKED);
+    } else if (kind == 5) m = buildFlailBall((uint16_t)id);
+    else m = id == BI_ROD ? unitRod() : torus(.62f, .22f, 1.45f, 14, 6, SURF_METAL);
     Model o;
-    if (!m.empty()) {
-        o.g = pool.upload(m);
-        float hi = o.g.hi.y, lo = o.g.lo.y; int nh = 0, nl = 0;
-        for (auto& v : m.v) {
-            if (v.p.y > hi - .02f) o.tipTop += v.p, nh++;
-            if (v.p.y < lo + .02f) o.tipBottom += v.p, nl++;
-        }
-        o.tipTop = o.tipTop / (float)nh; o.tipBottom = o.tipBottom / (float)nl;
-    }
+    if (!m.empty()) o.g = pool.upload(m);
     return models[key] = o;
 }
 void Renderer::Impl::addItem(DrawItem d, const Xform& x, Vector3 s) {
@@ -181,20 +158,23 @@ void Renderer::Impl::gatherWeapons(const FrameInput& in) {
         const Actor* a = w.holder ? st.actor(w.holder) : nullptr;
         if (a && a->player >= 0) { d.player = a->player; d.maxFade = .35f; }
         if (w.durability <= 0 && def.cls != WC_FLAIL) d.clipY = def.length * .45f;
-        if (def.cls == WC_BOW) {
-            float draw = a ? saturate(a->draw) : 0, half = std::max(.2f, m.g.hi.y);
-            d.bend = draw * .17f / half;
+        if (def.cls == WC_BOW || def.cls == WC_CROSSBOW) {
+            bool cross = def.cls == WC_CROSSBOW;
+            Vector3 tipT{}, tipB{};
+            if (!bowNocks(w.def, tipT, tipB)) { addItem(d, x); continue; }
+            float draw = a ? saturate(a->draw) : 0;
+            d.bend = cross ? 0 : draw * .17f / std::max(.2f, fabsf(tipT.y));
             addItem(d, x);
             auto tipAt = [&](Vector3 t) { return x.apply({t.x - d.bend * t.y * t.y, t.y, t.z}); };
-            Vector3 top = tipAt(m.tipTop), bot = tipAt(m.tipBottom);
+            Vector3 top = tipAt(tipT), bot = tipAt(tipB);
             Vector3 nock = lerp(top, bot, .5f);
-            if (a) nock += x.dir({-draw * .42f, 0, 0});
+            if (a) nock += x.dir({-draw * (cross ? .16f : .42f), 0, 0});
             rod(d, top, nock, .0026f); rod(d, nock, bot, .0026f);
             if (a && draw > .02f) {
                 const Model& ar = model(2, w.def);
                 DrawItem q; q.mesh = &ar.g; q.objId = objOf(w.id + 41000); q.lineId = 20; q.player = d.player; q.maxFade = .35f;
                 Vector3 aim = x.dir({1, 0, 0});
-                addItem(q, {nock + aim * -ar.g.lo.y, quatFromUpSide(aim, {0, 1, 0})});
+                addItem(q, {nock + aim * -ar.g.lo.y + x.dir({0, cross ? .008f : 0.f, 0}), quatFromUpSide(aim, {0, 1, 0})});
             }
             continue;
         }
@@ -205,19 +185,17 @@ void Renderer::Impl::gatherWeapons(const FrameInput& in) {
             for (auto& z : def.zones) if (z.type == Z_BLUNT) span = std::max(.2f, z.radius * 5);
             float sag = sqrtf(std::max(0.f, span * span - l * l)) * .45f;
             int n = std::clamp((int)(std::max(l, span) / link), 3, 24);
-            Vector3 prev = tip;
+            Vector3 prev = tip, prevLink = tip;
             DrawItem c = d; c.mesh = &model(4, BI_LINK).g; c.clipY = 1e9f; c.lineId = 30;
             for (int k = 1; k <= n; k++) {
                 float t = (float)k / n;
                 Vector3 p = lerp(tip, h, t) - Vector3{0, sag * 4 * t * (1 - t), 0}, dir = p - prev;
                 Quaternion q = quatFromUpSide(dir, k % 2 ? Vector3{1, 0, .2f} : Vector3{.2f, 0, 1});
                 addItem(c, {(p + prev) * .5f, q}, {.013f, std::max(.012f, length(dir) * .62f), .013f});
-                prev = p;
+                prevLink = prev; prev = p;
             }
-            float rad = .055f;
-            for (auto& z : def.zones) if (z.type == Z_BLUNT) rad = z.radius;
-            DrawItem b = d; b.mesh = &model(4, def.tier >= 3 || (def.onHit & ST_BLEED) ? BI_SPIKED : BI_BALL).g; b.lineId = 25;
-            addItem(b, {h, x.rot}, {rad, rad, rad});
+            DrawItem b = d; b.mesh = &model(5, w.def).g; b.clipY = 1e9f; b.lineId = 25;
+            addItem(b, {h, quatFromUpSide(h - prevLink, x.dir({1, 0, 0}))});
         }
     }
 }
