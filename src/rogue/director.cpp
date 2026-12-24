@@ -82,6 +82,7 @@ void Director::step(SimWorld& w, float dt) {
 }
 void Director::observe(SimWorld& w) {
     im->begin(w);
+    im->afterSim();
     im->events();
 }
 
@@ -101,7 +102,7 @@ bool Director::Impl::everybodyReady() {
 }
 void Director::Impl::banner(const std::string& text, float seconds) { copyText(run().banner, sizeof run().banner, text); bannerT = seconds; }
 void Director::Impl::slowmo(float scale, float seconds) {   // seconds of game time
-    st().timeScale = slowT > 0 ? std::min(st().timeScale, scale) : scale;
+    slowScale = slowT > 0 ? std::min(slowScale, scale) : scale;
     slowT = std::max(slowT, seconds);
 }
 void Director::Impl::crowd(float mag) {
@@ -116,7 +117,7 @@ void Director::Impl::toLobby(uint32_t newSeed) {
     seed = newSeed;
     run() = RunState{};
     run().seed = seed;
-    queue.clear(); ex.clear(); fuses.clear(); missiles.clear(); shadowCd.clear(); pickupAge.clear();
+    queue.clear(); ex.clear(); fuses.clear(); missiles.clear(); pickupAge.clear();
     mod = lastMod = MOD_NONE; clearT = overT = -1; slowT = 0; st().timeScale = 1;
     for (auto& t : dummyT) t = 0;
     w->loadArena(0, seed);
@@ -145,7 +146,7 @@ void Director::Impl::startWave() {
         Scars sc[MAX_PLAYERS];
         for (int s = 0; s < MAX_PLAYERS; s++) if (slot(s).connected && slot(s).actor) { stowWeapons(s); sc[s] = scars(s); }
         w->loadArena(arena, r.seed);
-        ex.clear(); fuses.clear(); missiles.clear(); shadowCd.clear(); pickupAge.clear();
+        ex.clear(); fuses.clear(); missiles.clear(); pickupAge.clear();
         const auto& sp = w->arena()->playerSpawns;
         for (int s = 0; s < MAX_PLAYERS; s++) {
             if (!slot(s).connected) continue;
@@ -299,7 +300,7 @@ void Director::Impl::enterReward() {
         if (x.life == Life::DEAD || !p.actor) {      // back from the dead, minus a fee
             setGold(s, -(p.gold * 3 / 10));
             for (float& hp : x.lo.armorHp) hp *= .5f;
-            spawnPlayer(s, sp[s % sp.size()], 0, .7f);
+            spawnPlayer(s, sp[s % sp.size()], 0, .8f);
         } else {
             Actor* a = st().actor(p.actor);
             float mend = x.life == Life::DOWN ? .15f : .35f;
@@ -307,7 +308,7 @@ void Director::Impl::enterReward() {
             uint32_t regrow = 0, hurt = damagedParts(s);
             int spare = setCount(s, 3) >= armorSets()[3].need ? 4 : relic(s, RL_SPARE_PART);
             for (uint32_t g : {ARM_R, ARM_L, LEG_L, LEG_R}) if (spare > 0 && (hurt & g)) { regrow |= g; spare--; }
-            rebuildPlayer(s, saturate((x.life == Life::DOWN ? .4f : a->blood) + mend), regrow);
+            rebuildPlayer(s, saturate((x.life == Life::DOWN ? .6f : a->blood) + mend), regrow);
         }
         x.life = Life::UP;
         p.offers.clear();
@@ -529,7 +530,7 @@ void Director::Impl::meta(int s, const MetaCommand& c) {
 void Director::Impl::tick(float dt) {
     RunState& r = run();
     if (bannerT > 0 && (bannerT -= dt) <= 0) r.banner[0] = 0;
-    if (slowT > 0 && (slowT -= dt) <= 0) st().timeScale = 1;
+    if (slowT > 0) { slowT -= dt; st().timeScale = slowT > 0 ? std::min(st().timeScale, slowScale) : 1; }
     crowdCd -= dt;
     for (int s = 0; s < MAX_PLAYERS; s++) {
         if (!slot(s).connected) continue;

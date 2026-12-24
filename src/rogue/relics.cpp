@@ -1,5 +1,6 @@
 #include "rogue/director_impl.h"
 #include "rogue/meta.h"
+#include "sim/combat.h"
 // Reactions: what the simulation reports, and what the relics make of it.
 using DI = Director::Impl;
 
@@ -9,6 +10,11 @@ float pieceMass(const BodyDef& b, const Piece& p) {
     return std::max(.05f, partInfo(b, p.part).mass * saturate((p.flesh ? p.flesh->volume() : whole) / whole));
 }
 bool isLimb(PartId p) { return p >= P_UARM_L; }
+// Knockback through the character controller when the physics offers it, otherwise straight on the bodies.
+template <class W> bool controllerShove(W& w, uint16_t actor, Vector3 v) {
+    if constexpr (requires { w.shove(actor, v); }) { w.shove(actor, v); return true; }
+    return false;
+}
 }  // namespace
 
 int DI::slotOf(uint16_t actor) {
@@ -23,35 +29,14 @@ void DI::bleed(uint16_t victim, float blood, int by) {
 }
 void DI::shove(uint16_t actor, Vector3 v) {
     Actor* a = st().actor(actor);
-    if (!a) return;
+    if (!a || controllerShove(*w, actor, v)) return;
     for (uint32_t id : a->piece) if (Piece* p = st().piece(id)) w->impulse(id, p->x.pos, v * pieceMass(a->body, *p));
 }
+// by < 0: nobody's fault, hurts everyone. Otherwise the player's side is only thrown around.
 void DI::explode(Vector3 pos, float radius, float power, int by) {
-    w->emit({EV_EXPLOSION, M_NONE, 0, by >= 0 ? slot(by).actor : 0u, 0, pos, {}, {}, radius});
-    struct Hit { uint16_t id; bool player; };
-    std::vector<Hit> hits;
-    for (auto& a : st().actors) if (a.alive && !(a.status & ST_DOWN)) hits.push_back({a.id, a.team == TEAM_PLAYERS});
-    for (auto h : hits) {
-        Actor* a = st().actor(h.id);
-        Vector3 c = a->pos + Vector3{0, a->body.height * .55f, 0};
-        float d = length(c - pos), k = 1 - d / radius;
-        if (k <= 0) continue;
-        Vector3 out = normalize(c - pos + Vector3{0, .35f, 0});
-        bleed(h.id, (h.player ? .22f : .7f) * power * k, h.player ? -1 : by);
-        shove(h.id, out * (7 * k + 2));
-        if (k > .25f) w->knockdown(h.id, 1 + k);
-        if (h.player || k < .5f || !rng.chance(.35f + power * .5f)) continue;
-        static constexpr PartId LIMBS[] = {P_UARM_L, P_UARM_R, P_LARM_L, P_LARM_R, P_SHIN_L, P_SHIN_R, P_THIGH_L, P_THIGH_R};
-        uint32_t limb = st().actor(h.id)->piece[LIMBS[rng.i((int)std::size(LIMBS))]];
-        if (limb) w->splitPiece(limb, normalize(Vector3{rng.range(-.4f, .4f), 1, rng.range(-.4f, .4f)}), rng.range(-.04f, .04f));
-    }
-    std::vector<std::pair<uint32_t, Vector3>> loose;
-    for (auto& p : st().pieces) if (!p.attached) {
-        float k = 1 - length(p.x.pos - pos) / radius;
-        const Actor* a = st().actor(p.actor);
-        if (k > 0) loose.push_back({p.id, normalize(p.x.pos - pos + Vector3{0, .3f, 0}) * (9 * k * pieceMass(a ? a->body : BodyDef{}, p))});
-    }
-    for (auto& [id, j] : loose) w->impulse(id, st().piece(id)->x.pos, j);
+    uint16_t who = by >= 0 ? slot(by).actor : (uint16_t)0;
+    w->emit({EV_EXPLOSION, M_NONE, 0, who, 0, pos, {}, {}, radius});
+    hurtExplosion(*w, pos, radius, 900 * power, who);
 }
 
 // ------------------------------------------------------------------------------- events
@@ -78,14 +63,9 @@ void DI::events() {
                     px[me].thornCd = .4f;
                     static constexpr PartId AT[] = {P_CHEST, P_BELLY, P_LARM_R, P_LARM_L, P_THIGH_L, P_THIGH_R};
                     if (Piece* q = st().piece(f->piece[AT[rng.i((int)std::size(AT))]])) {
-                        Vector3 d = normalize(q->x.pos - v->pos - Vector3{0, 1, 0}), l = q->x.invDir(d);
-                        Wound wd; wd.kind = Wound::STAB; wd.dir = l; wd.tip = l * -.02f; wd.depth = .06f; wd.width = .008f;
-                        uint32_t id = q->id; Vector3 at = q->x.pos;
-                        w->addWound(id, wd);
-                        w->impulse(id, at, d * 20);
-                        w->emit({EV_STAB, M_MUSCLE, 0, id, 0, at, d * 4, {}, 30});
+                        Vector3 d = normalize(q->x.pos - v->pos - Vector3{0, 1.1f, 0});
+                        hurtStab(*w, q->id, q->x.pos - d * .3f, d, 25.f + 25 * n, .014f, slot(me).actor);
                     }
-                    bleed(foe, .035f * n, me);
                 }
                 break;
             }
@@ -111,11 +91,9 @@ void DI::events() {
                     Actor* a = st().actor(id);
                     if (!a || x.dead || id == owner || length(a->pos + Vector3{0, 1.1f, 0} - e.pos) > 2.8f) continue;
                     if (Piece* q = st().piece(a->piece[rng.chance(.5f) ? P_CHEST : P_BELLY])) {
-                        Vector3 d = normalize(q->x.pos - e.pos), l = q->x.invDir(d);
-                        Wound wd; wd.kind = Wound::STAB; wd.dir = l; wd.tip = l * -.03f; wd.depth = .05f; wd.width = .012f;
-                        w->addWound(q->id, wd); w->impulse(q->id, q->x.pos, d * 35);
+                        Vector3 d = normalize(q->x.pos - e.pos);
+                        hurtStab(*w, q->id, q->x.pos - d * .35f, d, 45.f * n, .02f, slot(by).actor);
                     }
-                    bleed(id, .07f * n, by);
                 }
                 break;
             }
@@ -150,17 +128,17 @@ void DI::onHit(int s, uint16_t victim, const Event& e) {
     Actor* v = st().actor(victim);
     const Vector3 dir = normalize(e.dir, yawForward(st().actor(slot(s).actor)->yaw)), at = v->pos;
     bool blade = e.type != EV_CRUSH;
-    if (int n = relic(s, RL_VENOM); n && blade) { x.poison = 5; x.poisonBy = (int8_t)s; }
-    if (int n = relic(s, RL_EMBER); n && rng.chance(.18f * n)) { x.burn = 4; x.burnBy = (int8_t)s; }
-    if (int n = relic(s, RL_FROST); n && rng.chance(.15f * n)) x.frost = x.boss ? 1.2f : 2.8f;
+    if (int n = relic(s, RL_VENOM); n && blade) applyStatus(*w, victim, ST_POISON, 3.f + 3 * n);
+    if (int n = relic(s, RL_EMBER); n && rng.chance(.18f * n)) applyStatus(*w, victim, ST_BURN, 4);
+    if (int n = relic(s, RL_FROST); n && rng.chance(.15f * n)) applyStatus(*w, victim, ST_FROZEN, 3);
     if (int n = relic(s, RL_CHAIN_LIGHTNING); n && rng.chance(.25f * n)) {
         uint16_t next = 0; float best = 4.5f;
         for (auto& [id, o] : ex) if (!o.dead && id != victim) if (Actor* a = st().actor(id)) if (float d = length(a->pos - at); d < best) { best = d; next = id; }
         if (next) {
             Vector3 c = st().actor(next)->pos + Vector3{0, 1.2f, 0};
             for (int k = 1; k <= 4; k++) w->emit({EV_FIRE, M_NONE, 2, next, 0, lerp(e.pos, c, k / 4.f), normalize(c - e.pos), {}, .4f});
-            ex[next].stun = 1.4f;
-            bleed(next, .06f, s);
+            applyStatus(*w, next, ST_STUN, 1.6f);
+            bleed(next, .04f, s);
         }
     }
     int n = relic(s, RL_THIRD_BLOW);
@@ -168,18 +146,13 @@ void DI::onHit(int s, uint16_t victim, const Event& e) {
     Piece* p = st().piece(e.a);
     if (!p) return;
     const uint32_t pid = p->id; const PartId part = p->part;
-    Mat plate = p->armor ? armorDef(p->armor).mat : M_NONE;
-    Vector3 ld = p->x.invDir(dir), ln = p->x.invDir(normalize(e.n, {0, 1, 0})), lp = p->x.inv(e.pos);
-    w->emit({EV_CLASH, M_GOLD, 1, st().actor(slot(s).actor)->weapon[0], 0, e.pos, dir, {}, 120});
+    const uint16_t me = slot(s).actor;
+    const Vector3 edge = normalize(cross(normalize(e.n, {0, 1, 0}), dir), {0, 1, 0}) * .3f;
+    w->emit({EV_CLASH, M_GOLD, 1, st().actor(me)->weapon[0], 0, e.pos, dir, {}, 120});
     crowd(.4f);
-    if (blade && (isLimb(part) || (part == P_HEAD && n > 1 && !x.boss)) && !matIsMetal(plate) && w->splitPiece(pid, ln, dot(ln, lp))) return;
-    Wound wd;
-    wd.kind = blade ? Wound::GASH : Wound::CRUSH; wd.dir = ld; wd.edge = normalize(cross(ln, ld), {0, 1, 0});
-    wd.depth = .07f + .03f * n; wd.tip = lp + ld * wd.depth; wd.halfLen = blade ? .1f : .06f; wd.width = .02f;
-    w->addWound(pid, wd);
-    w->impulse(pid, e.pos, dir * 60);
-    if (part == P_BELLY && blade) w->emit({EV_ORGAN_SPILL, M_NONE, M_GUT, pid, 0, e.pos, dir, {}, 1});
-    bleed(victim, (x.boss ? .06f : .13f) * n, s);
+    if (!blade) hurtBlunt(*w, pid, e.pos, dir, 130.f * n, .05f, me);
+    else if (e.type == EV_STAB) hurtStab(*w, pid, e.pos - dir * .1f, dir, 160.f * n, .05f, me);
+    else hurtSlice(*w, pid, e.pos - dir * .3f - edge, e.pos - dir * .3f + edge, e.pos + dir * .3f - edge, e.pos + dir * .3f + edge, (isLimb(part) ? 450.f : 200.f) * n, me);
 }
 void DI::onDismember(uint16_t victim, const Event& e) {
     Actor* v = st().actor(victim);
@@ -241,52 +214,29 @@ void DI::projectiles() {
         }
     }
 }
-void DI::shadowEdge(int s, float dt) {
+void DI::shadowEdge(int s, float dt) {      // an invisible continuation of the blade, cut with the real cutting code
     auto& x = px[s];
     int n = relic(s, RL_SHADOW_EDGE);
-    if (s == 0) std::erase_if(shadowCd, [&](auto& k) { return (k.second -= dt) <= 0; });
     Actor* a = n ? st().actor(slot(s).actor) : nullptr;
     WeaponEntity* e = a ? st().weapon(a->weapon[0] ? a->weapon[0] : a->weapon[1]) : nullptr;
     bool sharp = false;
     if (e) for (auto& z : weaponDef(e->def).zones) sharp |= z.type == Z_EDGE;
     if (!sharp) { x.tipValid = false; return; }
-    const float len = weaponDef(e->def).length, reach = .35f * n;
-    const Vector3 axis = e->x.dir({0, 1, 0}), tip = e->x.apply({0, len, 0}), vel = (tip - x.tip) / dt;
-    const bool ok = x.tipValid; const float speed = length(vel); const uint32_t wid = e->id;
-    x.tip = tip; x.tipValid = true;
-    if (!ok || speed < 8 || speed > 80) return;
-    const Vector3 n3 = normalize(cross(axis, vel));
-    struct Hit { uint32_t piece; uint16_t actor; Vector3 at; };
-    std::vector<Hit> hits;
+    const float len = weaponDef(e->def).length;
+    const Vector3 a1 = e->x.apply({0, len, 0}), b1 = e->x.apply({0, len + .35f * n, 0}), a0 = x.tip, b0 = x.tipEnd;
+    const float speed = length(b1 - b0) / SIM_DT, power = w->actorSim(a->id)->damageMul;
+    const bool ok = x.tipValid;
+    const uint16_t me = a->id;
+    const Vector3 at = a->pos;
+    x.tip = a1; x.tipEnd = b1; x.tipValid = true;
+    if (!ok || speed < 8 || speed > 80 || dt <= 0) return;
+    std::vector<uint32_t> close;
     for (auto& [id, en] : ex) {
         Actor* o = st().actor(id);
-        if (!o || en.dead || length(o->pos - a->pos) > len + reach + 1.6f) continue;
-        for (uint32_t pc : o->piece) {
-            Piece* p = st().piece(pc);
-            if (!p || shadowCd.count((uint64_t)s << 32 | id) || length(p->x.pos - tip) > reach + .45f) continue;
-            for (int k = 1; k <= 5; k++) {
-                Vector3 q = tip + axis * (reach * k / 5);
-                if (!insidePiece(o->body, *p, p->x.inv(q))) continue;
-                hits.push_back({pc, id, q});
-                shadowCd[(uint64_t)s << 32 | id] = .4f;
-                break;
-            }
-        }
+        if (!o || en.dead || length(o->pos - at) > len + .35f * n + 1.6f) continue;
+        for (uint32_t pc : o->piece) if (Piece* p = st().piece(pc); p && length(p->x.pos - (a1 + b1) * .5f) < .18f * n + .4f) close.push_back(pc);
     }
-    for (auto& h : hits) {
-        Piece* p = st().piece(h.piece); Actor* o = st().actor(h.actor);
-        if (!p || !o) continue;
-        Vector3 ln = p->x.invDir(n3), lp = p->x.inv(h.at), ld = p->x.invDir(normalize(vel));
-        bool plate = p->armor && matIsMetal(armorDef(p->armor).mat);
-        if (auto* vs = w->actorSim(h.actor)) vs->lastHitBy = slot(s).actor;
-        w->emit({EV_CUT, tissueAt(o->body, p->part, lp), 0, h.piece, wid, h.at, vel, n3, 6 * speed});
-        if (plate) continue;
-        if (isLimb(p->part) && speed > 13 && w->splitPiece(h.piece, ln, dot(ln, lp))) continue;
-        Wound wd; wd.kind = Wound::GASH; wd.dir = ld; wd.edge = normalize(p->x.invDir(axis)); wd.depth = .05f; wd.tip = lp; wd.halfLen = .08f; wd.width = .012f;
-        w->addWound(h.piece, wd);
-        w->impulse(h.piece, h.at, normalize(vel) * 14);
-        bleed(h.actor, .05f, s);
-    }
+    for (uint32_t pc : close) hurtSlice(*w, pc, a0, b0, a1, b1, .3f * speed * speed * power, me);
 }
 void DI::relicTick(int s, float dt) {
     auto& p = slot(s); auto& x = px[s];
@@ -319,7 +269,7 @@ void DI::relicTick(int s, float dt) {
                 w->emit({EV_BODYFALL, M_NONE, 0, id, m.piece, q->x.pos, v, {}, 1});
                 shove(id, v * (e.boss ? .1f : .3f));
                 w->knockdown(id, e.boss ? .5f : 1.2f);
-                bleed(id, .05f + .03f * relic(m.slot, RL_CORPSE_THROWER), m.slot);
+                hurtBlunt(*w, c->id, q->x.pos, normalize(v), 35.f + 25 * relic(m.slot, RL_CORPSE_THROWER), .08f, slot(m.slot).actor);
                 done = true;
                 break;
             }
@@ -352,7 +302,7 @@ void DI::relicTick(int s, float dt) {
     if (int n = relic(s, RL_DOOM_BELL); n && (x.bellT -= dt) <= 0) {
         x.bellT = 18.f / n;
         w->emit({EV_CLASH, M_GOLD, 2, a->weapon[0], 0, me + Vector3{0, 1.6f, 0}, {}, {}, 400});
-        around(8, [&](uint16_t, EnemyX& e, Vector3) { e.stun = e.boss ? 1.2f : 2.6f; });
+        around(8, [&](uint16_t id, EnemyX& e, Vector3) { applyStatus(*w, id, ST_STUN, e.boss ? 1.5f : 2.6f); });
     }
     if (int n = relic(s, RL_CORPSE_THROWER); n && (x.throwT -= dt) <= 0) {
         x.throwT = .3f;

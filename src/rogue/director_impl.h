@@ -23,14 +23,15 @@ struct PlayerX {
     int8_t heldSlot[2]{-1, -1};
     float equipCd = 0;
     uint16_t prevButtons = 0;
-    float downT = 0, reviveT = 0, respawnT = 0;
+    float downT = 0, reviveT = 0, respawnT = 0; bool diedLying = false;
     int rerolls = 0; bool freebie = false;
     uint32_t variety = 0;               // limb groups taken during this combo
     int arrowsSeen = 0;
     // relic runtime
     int hits = 0, limbs = 0, die = 0;
     float bellT = 0, throwT = 0, thornCd = 0, rollCd = 0, airT = 0;
-    Vector3 tip{}; bool tipValid = false;
+    Vector3 tip{}, tipEnd{}; bool tipValid = false;
+    uint16_t rawButtons = 0; bool masked = false;     // see buttons()
 };
 // Permanent damage, so a body can be rebuilt with the same parts missing.
 struct Scars {
@@ -45,8 +46,7 @@ struct EnemyX {
     Affix affix = AF_NONE;
     int gold = 0, phase = 0;
     float speed = 3, force = 1;
-    float hitCd = 0, lastBlood = 1, poison = 0, burn = 0, frost = 0, stun = 0, tick = 0, deadT = 0;
-    int8_t poisonBy = -1, burnBy = -1;  // player slots, for the credit
+    float hitCd = 0, lastBlood = 1, deadT = 0;
     uint16_t killer = 0; int cause = DC_OTHER;
 };
 struct Fuse { uint32_t piece; float t; int slot; int stacks; };                 // powder skulls
@@ -68,12 +68,11 @@ struct Director::Impl {
     std::map<uint16_t, EnemyX> ex;
     std::vector<Fuse> fuses;
     std::vector<Missile> missiles;
-    std::map<uint64_t, float> shadowCd;
     std::vector<uint32_t> roots;        // loose chunks already counted
     // wave
     std::vector<std::pair<ActorKind, bool>> queue;   // still to come: kind, elite
     Modifier mod = MOD_NONE, lastMod = MOD_NONE;
-    float spawnT = 0, clearT = -1, overT = -1, calm = 0, tidyT = 0, bannerT = 0, slowT = 0, crowdCd = 0;
+    float spawnT = 0, clearT = -1, overT = -1, calm = 0, tidyT = 0, bannerT = 0, slowT = 0, slowScale = 1, crowdCd = 0;
     int gate = 0, waveKills = 0;
     uint32_t nextPickup = 1;
     std::map<uint32_t, float> pickupAge;
@@ -121,6 +120,7 @@ struct Director::Impl {
     void refreshStats(int s, float dt);
     void buttons(int s, float dt);
     void playerLife(int s, float dt);
+    void afterSim();                     // undo the button mask, show the downed player's clock
     void revive(int s, int helper);
     void heal(int s, float blood, bool shared = false);
     void setGold(int s, int amount) { slot(s).gold = std::max(0, slot(s).gold + amount); }

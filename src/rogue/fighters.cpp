@@ -233,7 +233,7 @@ void DI::refreshStats(int s, float) {
     bleed *= powf(.8f, (float)relic(s, RL_BLOOD_SAUSAGE)); speed *= 1 + .08f * relic(s, RL_JESTER_FEET);
     force += .12f * relic(s, RL_SMITH_ARM); stam += .2f * relic(s, RL_OX_HEART);
     steal += .06f * relic(s, RL_VAMPIRE_TOOTH);
-    if (int n = relic(s, RL_BERSERK)) dmg *= 1 + .6f * n * saturate((.95f - me->blood) / .55f);
+    if (int n = relic(s, RL_BERSERK)) dmg *= 1 + .6f * n * saturate((.95f - me->blood) / .4f);
     if (int n = relic(s, RL_DEATH_DANCE)) dmg *= 1 + std::min(.5f, .05f * p.combo) * n;
     if (relic(s, RL_LIMB_KING)) dmg *= 1 + std::min(.5f, .02f * (x.limbs / 5));
     if (int n = relic(s, RL_GLASS_CANNON)) { dmg *= powf(1.7f, (float)n); armor *= powf(.5f, (float)n); bleed *= powf(1.5f, (float)n); }
@@ -271,7 +271,9 @@ void DI::refreshStats(int s, float) {
 void DI::heal(int s, float blood, bool shared) {
     Actor* a = st().actor(slot(s).actor);
     if (!a || px[s].life != Life::UP) return;
-    a->blood = std::min(relic(s, RL_BLOOD_PACT) ? .75f : 1.f, a->blood + blood);
+    // vitals answers a jump of more than .02 by also mending wounds and adding as much again
+    float cap = relic(s, RL_BLOOD_PACT) ? .75f : 1.f;
+    a->blood = std::min(cap, a->blood + (blood > .04f ? blood * .51f : std::min(blood, .02f)));
     if (shared || !relic(s, RL_BLOOD_BOND)) return;
     for (int t = 0; t < MAX_PLAYERS; t++) if (t != s && slot(t).connected) heal(t, blood * .5f, true);
 }
@@ -282,6 +284,10 @@ void DI::buttons(int s, float) {
     ActorSim* a = w->actorSim(p.actor); Actor* me = st().actor(p.actor);
     if (!a || !me) { x.prevButtons = 0; return; }
     uint16_t now = a->intent.buttons, hit = now & ~x.prevButtons;
+    // The slots own the player's weapons, so the body must not act on these by itself. Restored in afterSim(): the same
+    // intent may serve several ticks.
+    x.rawButtons = now; x.masked = true;
+    a->intent.buttons &= ~(B_INTERACT | B_DROP | B_SLOT1 | B_SLOT2 | B_SLOT3);
     x.prevButtons = now;
     if (hit & B_READY) ready(s, 0);
     if (x.life != Life::UP) return;
@@ -311,14 +317,22 @@ void DI::buttons(int s, float) {
             w->emit({EV_PICKUP, weaponDef(def).mat, IK_WEAPON, p.actor, def, at, {}, {}, 1});
         }
     }
-    a = w->actorSim(p.actor);
-    if (a && p.weapons[p.activeSlot] && ranged(weaponDef(p.weapons[p.activeSlot])) && p.arrows <= 0) a->intent.buttons &= ~B_ATTACK;
+}
+void DI::afterSim() {
+    for (int s = 0; s < MAX_PLAYERS; s++) {
+        auto& x = px[s];
+        if (!slot(s).connected) continue;
+        if (x.masked) if (auto* a = w->actorSim(slot(s).actor)) a->intent.buttons = x.rawButtons;
+        x.masked = false;
+        if (x.life != Life::DOWN) continue;
+        if (Actor* a = st().actor(slot(s).actor)) { a->hp = saturate(x.downT / DOWN_TIME); a->draw = saturate(x.reviveT / REVIVE_TIME); }
+    }
 }
 void DI::revive(int s, int helper) {
     auto& p = slot(s);
     Actor* a = st().actor(p.actor);
     if (!a) return;
-    rebuildPlayer(s, .5f, 0);
+    rebuildPlayer(s, .7f, 0);
     px[s].life = Life::UP;
     w->emit({EV_REVIVE, M_NONE, (int16_t)s, p.actor, helper >= 0 ? slot(helper).actor : 0u, st().actor(p.actor)->pos, {}, {}, 1});
 }
@@ -331,7 +345,7 @@ void DI::playerLife(int s, float dt) {
             const auto& sp = w->arena()->playerSpawns;
             if (a) w->removeActor(p.actor);
             for (float& hp : x.lo.armorHp) hp = std::max(hp, run().phase == RP_LOBBY ? 1.f : 0.f);
-            spawnPlayer(s, sp[s % sp.size()], 0, .7f);
+            spawnPlayer(s, sp[s % sp.size()], 0, .8f);
         }
         return;
     }
@@ -364,8 +378,8 @@ void DI::playerLife(int s, float dt) {
         else w->emit({EV_PLAYER_DOWN, M_NONE, (int16_t)s, p.actor, 0, a->pos, {}, {}, 1});
         slowmo(.45f, .5f);
         if (head && whole) {
-            x.life = Life::DOWN; x.downT = DOWN_TIME; x.reviveT = 0;
-            w->knockdown(p.actor, 1e9f);
+            x.life = Life::DOWN; x.downT = DOWN_TIME; x.reviveT = 0; x.diedLying = !a->alive;
+            if (!a->alive) w->knockdown(p.actor, 1e9f);
             a = st().actor(p.actor);
             a->status |= ST_DOWN;
             if (playerCount() > 1) banner(std::string(p.name) + " BLØR UT\nHold E ved siden av for å lappe.", 4);
@@ -373,18 +387,16 @@ void DI::playerLife(int s, float dt) {
     } else {   // DOWN
         a->status |= ST_DOWN;
         x.downT -= dt;
-        a->hp = saturate(x.downT / DOWN_TIME);
         int helper = -1;
         for (int t = 0; t < MAX_PLAYERS; t++) {
             if (t == s || !slot(t).connected || px[t].life != Life::UP) continue;
             Actor* o = st().actor(slot(t).actor); ActorSim* os = w->actorSim(slot(t).actor);
             Piece* core = st().piece(a->piece[P_CHEST]);
-            if (o && os && o->alive && (os->intent.buttons & B_INTERACT) && length((core ? core->x.pos : a->pos) - o->pos) < 2.f) helper = t;
+            if (o && os && o->alive && ((px[t].masked ? px[t].rawButtons : os->intent.buttons) & B_INTERACT) && length((core ? core->x.pos : a->pos) - o->pos) < 2.f) helper = t;
         }
         x.reviveT = helper >= 0 ? x.reviveT + dt : std::max(0.f, x.reviveT - 2 * dt);
-        a->draw = saturate(x.reviveT / REVIVE_TIME);
         if (x.reviveT >= REVIVE_TIME) { revive(s, helper); return; }
-        bool gone = !a->piece[P_HEAD] || !a->piece[P_BELLY] || !a->piece[P_PELVIS];
+        bool gone = !a->piece[P_HEAD] || !a->piece[P_BELLY] || !a->piece[P_PELVIS] || (!a->alive && !x.diedLying);
         if (x.downT <= 0 || gone) x.life = Life::DEAD;
     }
     if (x.life == Life::DEAD) {      // leave the corpse, take the seat
@@ -491,25 +503,14 @@ void DI::enemyTick(float dt) {
         if (x.dead) { x.deadT += dt; continue; }
         Actor* a = st().actor(id); ActorSim* s = w->actorSim(id);
         if (!a || !a->alive || !s) { enemyDied(id, x); continue; }
-        x.hitCd -= dt; x.tick -= dt;
-        bool beat = x.tick <= 0;
-        if (beat) x.tick = .25f;
-        auto timer = [&](float& t, uint32_t bit) { if (t <= 0) return; t -= dt; if (t > 0) a->status |= bit; else a->status &= ~bit; };
-        timer(x.poison, ST_POISON); timer(x.burn, ST_BURN); timer(x.frost, ST_FROZEN); timer(x.stun, ST_STUN);
+        x.hitCd -= dt;
         if (x.raging) a->status |= ST_ENRAGED;
         if (int by = slotOf(s->lastHitBy); by >= 0 && (x.boss || x.elite) && relic(by, RL_KINGSLAYER) && a->blood < x.lastBlood)
             a->blood = std::max(0.f, a->blood - (x.lastBlood - a->blood) * .5f * relic(by, RL_KINGSLAYER));
         x.lastBlood = a->blood;
-        float resist = x.boss ? .3f : x.elite ? .7f : 1;
-        if (beat && x.poison > 0) bleed(id, .011f * resist * (x.poisonBy >= 0 ? 1 + .5f * (relic(x.poisonBy, RL_VENOM) - 1) : 1), x.poisonBy);
-        if (beat && x.burn > 0) {
-            bleed(id, .014f * resist, x.burnBy);
-            a->pain = std::min(1.f, a->pain + .08f);
-            uint32_t pc = a->piece[rng.i(PART_COUNT)];
-            if (Piece* p = st().piece(pc)) w->emit({EV_FIRE, M_NONE, 0, id, pc, p->x.pos, {0, 1, 0}, {}, .5f});
-        }
-        s->moveSpeed = x.speed * (x.raging ? 1.25f : 1) * (x.frost > 0 ? .4f : 1) * (x.stun > 0 ? .15f : 1);
-        s->weaponForce = x.force * (x.raging ? 1.2f : 1) * (x.frost > 0 ? .55f : 1) * (x.stun > 0 ? .25f : 1);
+        const bool frozen = a->status & ST_FROZEN, dizzy = a->status & ST_STUN;
+        s->moveSpeed = x.speed * (x.raging ? 1.25f : 1) * (frozen ? .5f : 1) * (dizzy ? .3f : 1);
+        s->weaponForce = x.force * (x.raging ? 1.2f : 1);
         if (!x.boss) continue;
         run().bossActor = !st().actor(run().bossActor) || !st().actor(run().bossActor)->alive ? id : run().bossActor;
         bool wounded = a->blood < .62f || !a->piece[P_HAND_L] || !a->piece[P_HAND_R] || !a->piece[P_FOOT_L] || !a->piece[P_FOOT_R];
@@ -564,7 +565,7 @@ void DI::enemyDied(uint16_t id, EnemyX& x) {
         pf.kills++; pf.bossKills += x.boss; pf.bestCombo = std::max(pf.bestCombo, p.combo); pf.dirty = true;
         waveKills++;
     }
-    if (x.affix == AF_BURSTING) { explode(core, x.elite ? 3.2f : 2.4f, x.elite ? .55f : .35f, k); }
+    if (x.affix == AF_BURSTING) { explode(core, x.elite ? 3.2f : 2.4f, x.elite ? .5f : .3f, -1); }
     if (x.boss) { slowmo(.2f, .8f); crowd(1); }
     bool any = false; for (int s = 0; s < MAX_PLAYERS; s++) any |= slot(s).connected && hasRanged(s);
     int heartChance = x.boss || x.elite ? 100 : 11;
