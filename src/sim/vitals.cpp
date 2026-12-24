@@ -195,7 +195,10 @@ void vitalsStep(SimWorld& w, float dt) {
         a->status = loss > .012f ? a->status | ST_BLEED : a->status & ~ST_BLEED;
         if (lung > .15f) s.shock += lung * dt * .035f;                 // breath runs out
         if (organ > .3f) s.shock += organ * dt * .012f;
-        s.shock = std::max(0.f, s.shock - dt * (a->player >= 0 ? .012f : .004f));
+        const uint32_t hands = 1u << P_HAND_L | 1u << P_HAND_R, shins = 1u << P_SHIN_L | 1u << P_SHIN_R;
+        const bool wrecked = (out & hands) == hands && (out & shins) == shins;
+        if (a->player < 0 && (s.shock > .75f || wrecked)) s.shock += dt * (wrecked ? .06f : .025f);    // nobody lingers for ever
+        else s.shock = std::max(0.f, s.shock - dt * (a->player >= 0 ? .012f : .004f));
 
         // ---- strength
         float weak = .35f + .65f * saturate((a->blood - .46f) / .3f);

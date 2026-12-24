@@ -35,9 +35,9 @@ ArmorMat armorMat(Mat m) {
     switch (m) {
     case M_CLOTH: return {5, .8f, .7f, .88f, 0};
     case M_LEATHER: return {9, .6f, .55f, .8f, 0};
-    case M_MAIL: return {14, .38f, .45f, .72f, 0};
-    case M_IRON: return {65, .55f, .22f, .42f, 1};
-    case M_STEEL: return {77, .5f, .18f, .36f, 1};
+    case M_MAIL: return {14, .38f, .45f, .8f, 0};
+    case M_IRON: return {65, .55f, .22f, .52f, 1};
+    case M_STEEL: return {77, .5f, .18f, .46f, 1};
     case M_GOLD: return {35, .5f, .25f, .45f, 1.3f};
     case M_BONE: return {9, .7f, .4f, .55f, .3f};
     case M_HORN: return {11, .7f, .4f, .55f, .3f};
@@ -45,7 +45,7 @@ ArmorMat armorMat(Mat m) {
     }
 }
 // Joule that break the bone inside at once. Lighter blows add up.
-const float BONE_LIMIT[PART_COUNT] = {170, 1e9f, 95, 95, 60, 45, 26, 60, 45, 26, 150, 85, 48, 150, 85, 48};
+const float BONE_LIMIT[PART_COUNT] = {150, 1e9f, 85, 80, 50, 38, 22, 50, 38, 22, 125, 70, 40, 125, 70, 40};
 float rayMesh(const CpuMesh& m, Vector3 o, Vector3 d) {   // hit distance along unit d, or 1e9
     float best = 1e9f;
     for (size_t k = 0; k + 2 < m.i.size(); k += 3) {
@@ -445,7 +445,8 @@ ArmorHit strikeArmor(CombatState& c, SimWorld& w, uint32_t id, Vector3 lp, Vecto
     // the blow's own way in first (visors and gaps count), then straight above the spot
     float t = rayMesh(*p->armorMesh, lp - ld * .14f, ld);
     Vector3 dir = ld;
-    if (t > .165f) { dir = Vector3Negate(g); t = rayMesh(*p->armorMesh, lp + g * .08f, dir); if (t > .1f) return r; r.pos = lp + g * .08f + dir * t; }
+    // (a dented plate lies deeper than the skin used to)
+    if (t > .2f) { dir = Vector3Negate(g); t = rayMesh(*p->armorMesh, lp + g * .08f, dir); if (t > .13f) return r; r.pos = lp + g * .08f + dir * t; }
     else r.pos = lp - ld * .14f + ld * t;
     r.covered = true;
     const ArmorDef& d = armorDef(p->armor);
@@ -472,7 +473,9 @@ ArmorHit strikeArmor(CombatState& c, SimWorld& w, uint32_t id, Vector3 lp, Vecto
     w.emit({EV_ARMOR_HIT, d.mat, (int16_t)p->armor, id, weapon, wp, wd, p->x.dir(g), energy});
     float deep = m.dent * energy / std::max(20.f, body) * (k == SK_BLUNT ? .06f : .014f);
     PieceInj& in = injOf(c, *p);
-    deep = std::min(deep, std::max(.004f, .05f - .35f * in.dent));   // crumpled plate has less left to give
+    float here = 0;                                                  // the body behind stops the plate from going further in
+    for (auto& o : p->dents) here += o.depth * saturate(1 - length(o.pos - r.pos) / std::max(.02f, o.radius + .02f));
+    deep = std::min({deep, std::max(.004f, .05f - .35f * in.dent), .034f - here});
     if (deep > .0025f) {
         float rad = k == SK_BLUNT ? radius * 1.25f + .025f : .035f;
         in.dent += deep;
@@ -518,10 +521,10 @@ void bluntTrauma(CombatState& c, SimWorld& w, uint32_t id, Vector3 pos, Vector3 
         if (in.bone >= 1) { in.bone = 1; broke = true; w.emit({EV_BONE_BREAK, M_BONE, (int16_t)part, id, weapon, pos, dir, {}, E}); }
     }
     in.muscle = std::min(1.f, in.muscle + (isLimb(part) ? soft / 420 : soft / 1500));
-    float shock = soft / 430;
+    float shock = soft / 310;
     if (part == P_HEAD) {
         shock *= 1.5f;
-        in.brain = std::min(1.f, in.brain + std::max(0.f, soft - 38) / 105);
+        in.brain = std::min(1.f, in.brain + std::max(0.f, soft - 32) / 85);
         if (alive && attached && soft > 34) applyStatus(w, actor, ST_STUN, .5f + soft / 80);
         if (alive && attached && soft > 55) w.knockdown(actor, 1.f + soft / 90);
         in.open += std::min(.03f, soft * .0002f);
@@ -538,7 +541,7 @@ void bluntTrauma(CombatState& c, SimWorld& w, uint32_t id, Vector3 pos, Vector3 
     if (attached) { hurtActor(c, w, actor, shock, soft / 110); stagger(c, w, actor, part, E, 1.5f); }
 
     // a skull that takes far more than it can hold bursts
-    if (part == P_HEAD && (soft > 165 || (in.bone >= 1 && in.brain >= 1 && soft > 95)) && p->flesh && p->flesh->volume() > .0012f) {
+    if (part == P_HEAD && (soft > 150 || (in.bone >= 1 && in.brain >= 1 && soft > 95)) && p->flesh && p->flesh->volume() > .0012f) {
         std::vector<uint32_t> bits{id};
         Vector3 oc = organCentre(body, P_HEAD, M_BRAIN), vel = dir * (4 + E * .02f);
         int planes = 2 + c.rng.i(3);

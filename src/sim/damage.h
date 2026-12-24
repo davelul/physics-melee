@@ -55,12 +55,14 @@ struct Track {
     bool hasWound = false; Wound wound;
     bool soft = false;              // the blade only leans on the body; a real swing may still bite
     bool bone = false;
-    float spent = 0, bled = 0;
+    bool haft = false;              // ghost left by the shaft: the head may still strike
+    float spent = 0;
 };
 struct CombatState {
     std::vector<Track> tracks;
     std::unordered_map<uint32_t, PieceInj> inj;
     std::unordered_map<uint16_t, ActorInj> act;
+    std::unordered_map<uint16_t, std::vector<StrikeZone>> zones;   // table zones plus the bare shaft
     std::unordered_map<uint32_t, Vector3> flail;   // previous ball position
     std::unordered_map<uint16_t, std::shared_ptr<const CpuMesh>> shieldMesh;
     float slow = 0, slowCd = 0;

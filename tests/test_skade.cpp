@@ -128,6 +128,14 @@ int main(int argc, char** argv) {
         r.live(.1f);
         CHECK(r.v().partDisabled(P_HAND_L), "hand still works");
     }
+    // straight through a joint, where two pieces overlap
+    for (PartId part : {P_LARM_L, P_HAND_L, P_SHIN_L, P_FOOT_L, P_UARM_L}) for (float dy : {-.012f, .012f}) {
+        Rig r(1); PartInfo pi = partInfo(part);
+        Vector3 at = r.v().pos + pi.joint + Vector3{0, dy, 0};
+        if (partSdf(r.v().body, part, at - pi.centre) > -.01f) continue;      // stand-in anatomy has gaps here
+        r.fly(at, INW, F, .75f, 17);
+        CHECK(r.ev[EV_DISMEMBER] > 0, "joint of part %d, %+.0f mm: splits %d", part, dy * 1000, r.ev[EV_SPLIT]);
+    }
     {   // a slow touch leaves a gash whose tip lies where the edge stopped
         Rig r(1); Vector3 at = r.part(P_UARM_L)->x.pos;
         r.fly(at, INW, F, .75f, 4);
