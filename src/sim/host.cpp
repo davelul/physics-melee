@@ -9,4 +9,5 @@ void Host::tick() {
     dir.step(sim, SIM_DT);
     aiStep(*ai, sim, SIM_DT);
     sim.step();
+    dir.observe(sim);   // before the app clears st.events
 }

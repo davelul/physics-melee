@@ -170,6 +170,7 @@ struct PlayerSlot {
     int arrows = 0;
     std::vector<uint16_t> relics;   // RelicDef ids, duplicates = stacks
     std::vector<Offer> offers;      // current reward / shop choices for this player
+    int rerollCost = 0;             // gold for MC_REROLL right now
 };
 
 struct RunState {
