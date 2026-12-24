@@ -70,7 +70,7 @@ float occluder(const BodyModel& m, int part, vec3 p) {
 }
 
 std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
-    const bool mirror = (part >= P_UARM_R && part <= P_HAND_R) || part >= P_THIGH_R;
+    const bool mirror = isRight(part);
     const int left = mirror ? part - 3 : part, limb = limbIndex(part);
     const auto& B = m.shape[part];
     Lattice L = latticeFor(limb);
@@ -92,25 +92,11 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
     auto beltAt = [&](float y) { return belt && y > 1.0102f && y < 1.0498f; };
 
     const int R = (int)L.rows.size(), N = L.seg;
-    const uint32_t seed = m.def.seed * 131 + part * 17;
+    const uint32_t seed = variantSeed(m.def) * 131 + part * 17;
     const vec3 noiseOff((seed % 97) * 1.7f, (seed % 89) * 2.3f, (seed % 83) * 1.1f);
     std::vector<vec3> P;        // squeezed bind space
     P.reserve((R * N + 2));
-    auto solid = [&](vec3 p) { field::vec2 l; return field::anat_solid(p, left, B, l); };
-    auto shoot = [&](vec3 o, vec3 dir, float guess) {
-        float a = 0, b = 0;
-        if (guess > 0 && solid(o + dir * (guess * .85f)) < 0) a = guess * .85f;
-        float d = solid(o + dir * a);
-        b = a;
-        for (int k = 0; k < 40 && d < 0; k++) { a = b; b += std::max(.0025f, -d * .8f); d = solid(o + dir * b); }
-        float da = solid(o + dir * a), db = d;
-        for (int k = 0; k < 6 && b - a > 1e-5f; k++) {
-            float t = k & 1 ? (a + b) * .5f : a + (b - a) * std::clamp(da / (da - db), .02f, .98f);
-            d = solid(o + dir * t);
-            if (d < 0) a = t, da = d; else b = t, db = d;
-        }
-        return (a + b) * .5f;
-    };
+    const Skin skin{left, B};
     auto rayFor = [&](const Row& r, float th, vec3& o, vec3& dir) {
         float c = cosf(r.phi), s = sinf(r.phi), u = cosf(th) * L.ax, v = sinf(th) * L.az, l = sqrtf(u * u + v * v);
         u *= c / l; v *= c / l;
@@ -129,7 +115,7 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
         th = PI * .5f + th;                                  // s = 0 faces +Z: a vertex column runs down the nose
         if (L.front > 0) th += L.front * sinf(th - PI * .5f) * -1.f;
         vec3 o, dir; rayFor(L.rows[r], th, o, dir);
-        float t = shoot(o, dir, guess[s]);
+        float t = skin.shoot(o, dir, guess[s]);
         guess[s] = L.rows[r].phi == 0 ? t : 0;
         t += wrinkle(o + dir * t) + (beltAt(o.y) ? .0045f : 0);
         P.push_back(o + dir * t);
@@ -140,7 +126,7 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
         r.phi = k ? PI * .5f : -PI * .5f;
         rayFor(r, 0, o, dir);
         if (L.alongZ) dir = vec3(0, 0, k ? 1.f : -1.f); else dir = vec3(0, k ? 1.f : -1.f, 0);
-        P.push_back(o + dir * shoot(o, dir, 0));
+        P.push_back(o + dir * skin.shoot(o, dir));
     }
     const uint32_t south = R * N, north = south + 1;
 
@@ -160,7 +146,6 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
 
     auto mesh = std::make_shared<CpuMesh>();
     std::unordered_map<uint32_t, uint32_t> remap;   // lattice vertex + surf -> mesh vertex: no triangle mixes surfs
-    const float w = 1 + B.s.w;
     std::vector<uint8_t> shade(P.size());
     // Normals on the lattice first, for occlusion
     std::vector<uint32_t> F; std::vector<uint8_t> fs;
@@ -204,13 +189,8 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
             uint32_t l = F[t + k];
             auto [it, fresh] = remap.try_emplace(l * 16 + fs[t / 3], (uint32_t)mesh->v.size());
             if (fresh) {
-                vec3 q = P[l];
-                q.x = L.alongZ || limb >= 4 ? (limb == 6 ? .215f : limb == 9 ? .095f : q.x) : 0;   // squeeze axis
-                vec3 b = P[l];
-                if (B.s.w != 0) { b.x = q.x + (b.x - q.x) / w; b.z = b.z / w; }
-                if (mirror) b.x = -b.x;
                 Vector3 nn{Nn[l].x / m.scale.x * (mirror ? -1.f : 1.f), Nn[l].y / m.scale.y, Nn[l].z / m.scale.z};
-                mesh->v.push_back({fromBind(m, part, b), normalize(nn), fs[t / 3], fs[t / 3] == SURF_CAP ? (uint8_t)128 : shade[l]});
+                mesh->v.push_back({shapeToLocal(m, part, P[l]), normalize(nn), fs[t / 3], fs[t / 3] == SURF_CAP ? (uint8_t)128 : shade[l]});
             }
             id[k] = it->second;
         }
@@ -221,12 +201,26 @@ std::shared_ptr<const CpuMesh> make(const BodyModel& m, PartId part) {
 }
 }  // namespace
 
+float Skin::shoot(vec3 o, vec3 dir, float guess) const {
+    float a = 0;
+    if (guess > 0 && solid(o + dir * (guess * .85f)) < 0) a = guess * .85f;
+    float d = solid(o + dir * a), b = a;
+    for (int k = 0; k < 160 && d < 0; k++) { a = b; b += std::max(.0035f, -d * .8f); d = solid(o + dir * b); }
+    float da = solid(o + dir * a), db = d;
+    for (int k = 0; k < 6 && b - a > 1e-5f; k++) {
+        float t = k & 1 ? (a + b) * .5f : a + (b - a) * std::clamp(da / (da - db), .02f, .98f);
+        d = solid(o + dir * t);
+        if (d < 0) a = t, da = d; else b = t, db = d;
+    }
+    return (a + b) * .5f;
+}
+
 std::shared_ptr<const CpuMesh> buildFlesh(const BodyDef& b, PartId part) {
     struct Entry { std::shared_ptr<const CpuMesh> m; uint64_t used; };
     static std::mutex mx;
     static std::map<std::tuple<int, uint32_t, float, float, int, int>, Entry> cache;
     static uint64_t clock = 0;
-    const auto key = std::make_tuple((int)b.kind, b.seed, b.height, b.bulk, (int)b.palette, (int)part);
+    const auto key = std::make_tuple((int)b.kind, variantSeed(b), b.height, b.bulk, (int)b.palette, (int)part);
     {
         std::scoped_lock l(mx);
         if (auto it = cache.find(key); it != cache.end()) { it->second.used = ++clock; return it->second.m; }
