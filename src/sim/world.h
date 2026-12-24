@@ -41,6 +41,7 @@ struct ActorSim {
     float punchT[2]{}; int punchHand = 0;
     float aimW = 0;                 // 0..1 bow/crossbow raised
     Vector3 aim{0, 0, 1};           // unit, from the weapon to what the player looks at
+    float handLag = 0;              // added to blade.x for hands and shoulders, so they wait for a heavy weapon
     float twistHip = 0, twistChest = 0;
     Vector3 lean{};                 // world, radians toward x/z
     Vector3 push{};                 // knockback velocity, decays; see SimWorld::shove

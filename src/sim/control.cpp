@@ -248,7 +248,13 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
 
     // hips lead, shoulders follow, blade comes last
     bool armed = a.weapon[0] || a.weapon[1];
-    float tw = -a.blade.x * (armed ? .62f + .22f * s.power : .55f) * (1 - .65f * s.guard) * (1 - .5f * s.crawl);
+    float hx = a.blade.x;
+    if (WeaponEntity* e = w.st.weapon(a.weapon[0]); e && isMelee(weaponDef(e->def))) {
+        Vector3 q = e->x.dir({0, 1, 0});
+        if (q.x * q.x + q.z * q.z > .12f) { float now = wrapAngle(a.yaw - atan2f(q.x, q.z)) / (104 * DEG2RAD); hx = std::clamp(hx, now - .65f, now + .65f); }
+    }
+    s.handLag += std::clamp(hx - a.blade.x - s.handLag, -dt * 30, dt * 30);
+    float tw = -std::clamp(a.blade.x + s.handLag, -1.f, 1.f) * (armed ? .62f + .22f * s.power : .55f) * (1 - .65f * s.guard) * (1 - .5f * s.crawl);
     if (s.thrustT > .09f && s.thrustT < .4f) tw += a.weapon[0] ? .55f : -.55f;
     if (s.punchT[0] > .1f) tw += .5f; if (s.punchT[1] > .1f) tw -= .5f;
     if (WeaponEntity* e = w.st.weapon(a.weapon[0]); e && weaponDef(e->def).cls == WC_BOW) tw = -1.02f * s.aimW;
@@ -561,8 +567,11 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
         const float brake = 1.0f + .45f * saturate((ft.inertia - .4f) / 2.5f);
         float spin = std::min({ft.maxSpin, sqrtf(2 * alpha * brake * total), 24 * total});
         Vector3 des = ax * spin;
-        float roll = dot(o, dir); Vector3 perp = o - dir * roll;
+        // split along last tick's axis: a fast roll must not leak into the swing as the blade turns
+        const Vector3 dir0 = e.prevX.dir({0, 1, 0});
+        float roll = dot(o, dir0); Vector3 perp = o - dir0 * roll; perp -= dir * dot(perp, dir);
         perp = towards(perp, des, alpha * (length(des) < length(perp) ? 1.35f : 1.f) * dt);
+        if (total > .45f && s.swing > .25f && wp.stun <= 0) s.swing = std::min(1.f, s.swing + dt * 2.6f);   // stay in the swing until the weapon has got there
         // roll: the edge leads
         const Vector3 X = e.x.dir({1, 0, 0});
         Vector3 travel = cross(perp, dir) * .7f + cross(des, dir) * .5f + (tg.pos - e.x.pos) * 3.f;
@@ -577,7 +586,6 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
         float rmax = moving ? (ft.singleEdge ? 22.f : 26.f) : 9.f;
         roll = towards(roll, std::clamp(re * 28, -rmax, rmax), 900 * std::min(1.f, str) * dt);
         o = perp + dir * roll;
-        o.y += 0;
     } else {
         float quick = 15 / (1 + .10f * d.mass) * std::min(1.4f, str + .1f);
         Vector3 des = limit(angVelTo(e.x.rot, tg.rot, 17), quick);

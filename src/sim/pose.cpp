@@ -131,9 +131,10 @@ WeaponFeel weaponFeel(const WeaponDef& d) {
     bool two = d.twoHanded;
     float armI = two ? .24f : .10f, L = d.cls == WC_FLAIL ? d.length * .7f : d.length;
     w.inertia = d.mass * (d.com * d.com + .078f * L * L) + armI;
+    if (w.inertia > 1) w.inertia = powf(w.inertia, .72f);     // the whole body gets behind the heavy ones
     w.torque = (two ? 40.f : 23.f) * (.4f + .6f * d.speed);
     // long shafts are held with the hands apart: more leverage
-    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 2.2f;
+    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 1.55f;
     w.force = (two ? 520.f : 340.f) * d.speed;
     w.massEff = d.mass + (two ? 3.4f : 2.2f);
     w.maxSpin = 26;
@@ -165,7 +166,7 @@ Xform weaponTarget(const PoseInput& in, int hand) {
     if (s.rise < .55f && s.crawl < .5f) {               // getting up: the weapon stays low and out of the way
         Vector3 p = sh + f * .30f * k + r * (.12f * side * k); p.y = std::max(ground + .14f, sh.y - .5f * k);
         Vector3 dir = normalize(f * .9f + r * (.35f * side) + UP * .12f);
-        if (d.cls == WC_SHIELD) return {p + UP * .1f, quatFromUpSide(normalize(UP + f * .5f), cross(UP, normalize(f - r * .6f)))};
+        if (d.cls == WC_SHIELD) return {p + UP * .1f, quatFromUpSide(normalize(UP + f * .5f), cross(normalize(f - r * .6f), UP) * -SHIELD_OUT_Z)};
         return {p, quatFromUpSide(dir, UP * -1)};
     }
     if (d.cls == WC_SHIELD) {
@@ -180,7 +181,7 @@ Xform weaponTarget(const PoseInput& in, int hand) {
         // bigger shields must clear the floor
         p.y = std::max(p.y, ground + std::min(d.length, .62f) + .04f - .25f * low);
         Vector3 u = normalize(UP + r * (g * mx * .25f) + f * (.12f * (1 - g)));
-        return {p, quatFromUpSide(u, cross(u, n))};
+        return {p, quatFromUpSide(u, cross(n, u) * -SHIELD_OUT_Z)};
     }
     if (d.cls == WC_BOW) {
         Vector3 aim = s.aim;
@@ -197,8 +198,8 @@ Xform weaponTarget(const PoseInput& in, int hand) {
         Vector3 aim = s.aim, hr = normalize(cross(aim, UP), r);
         float w = smooth(s.aimW), load = (1 - a.draw) * (1 - w);
         Vector3 ld = normalize(f * .8f - r * .45f - UP * (.15f + .5f * load));
-        Xform hi{sh + aim * (.24f * k) + UP * (.02f * k) - hr * (.04f * k), quatFromUpSide(aim, hr)};
-        Xform lo{sh + (f * .25f - UP * .28f - r * .08f) * k, quatFromUpSide(ld, normalize(cross(ld, UP), r))};
+        Xform hi{sh + aim * (.24f * k) + UP * (.02f * k) - hr * (.04f * k), quatFromUpSide(cross(hr, aim), aim)};
+        Xform lo{sh + (f * .25f - UP * .28f - r * .08f) * k, quatFromUpSide(cross(normalize(cross(ld, UP), r), ld), ld)};
         return {lerp(lo.pos, hi.pos, w), QuaternionSlerp(lo.rot, hi.rot, w)};
     }
 
@@ -212,7 +213,7 @@ Xform weaponTarget(const PoseInput& in, int hand) {
     const float chestYaw = a.yaw + s.twistChest, sg = side;
     auto A = [&](float yaw, float az, float el) { return aimDir(yaw, az * sg, el); };   // az toward this hand's own side
 
-    float gaz = mx * (two ? 50 : 60) * D + (two ? 10 : 14) * D;
+    float gaz = (hand ? mx : std::clamp(mx + s.handLag, -1.f, 1.f)) * (two ? 50 : 60) * D + (two ? 10 : 14) * D;
     float gel = (-26 + my * (my > 0 ? 74 : 50) + ex * 10) * D + a.pitch * .25f;
     float ext = (two ? .32f + .22f * ex : .36f + .21f * ex) + .04f * pw;
     if (pole) { gel -= 10 * D * (1 - ex); ext -= .04f; }
@@ -341,14 +342,15 @@ void computePose(const PoseInput& in, Xform out[PART_COUNT]) {
         else if (!side && bow) held = bow;
         else if (!side && in.right && weaponDef(in.right->def).twoHanded) { held = in.right; gripY = offhandY(weaponDef(in.right->def), in.right->x, sj, k); }
         else if (side && in.left && weaponDef(in.left->def).twoHanded) { held = in.left; gripY = offhandY(weaponDef(in.left->def), in.left->x, sj, k); }
+        const bool xbow = held && weaponDef(held->def).cls == WC_CROSSBOW;
         Vector3 hand, handUp, along;                     // centre of the fist, thumb-side axis, knuckle direction
         Vector3 elbowDir = UP * -1.f + r * (sg * .55f) - f * .35f;
         bool solid = false;
         if (held) {
-            hand = held->x.apply({0, gripY, 0});
-            handUp = held->x.dir(UP);
+            hand = xbow ? held->x.apply({gripY, gripY > 0 ? .0f : -.02f, 0}) : held->x.apply({0, gripY, 0});
+            handUp = held->x.dir(xbow ? Vector3{1, 0, 0} : UP);
             Vector3 out_ = normalize(hand - sj);
-            Vector3 ed = held->x.dir({1, 0, 0}); if (dot(ed, out_) < 0) ed = Vector3Negate(ed);
+            Vector3 ed = held->x.dir(xbow ? UP : Vector3{1, 0, 0}); if (dot(ed, out_) < 0) ed = Vector3Negate(ed);
             along = out_ + ed * .55f + f * .2f;
             if (weaponDef(held->def).cls == WC_SHIELD) { along = out_ + f * .5f; elbowDir = UP * -1.f + r * (sg * .4f); }
             elbowDir += r * (sg * .35f * saturate((hand.y - sj.y) / (.3f * k) + .5f));
