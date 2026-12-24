@@ -69,7 +69,7 @@ Vector3 steer(const SteerWorld& sw, const SimWorld* sim, Vector3 pos, Vector3 wa
         for (int n = 0; n < nn; n++) {
             const Obstacle& o = *near[n];
             Vector3 rel = o.pos - pos; rel.y = 0;
-            float R = o.r + bodyR + (o.hazard ? .35f : .12f), dist = length(rel);
+            float R = o.r + bodyR + (o.hazard ? .2f : .12f), dist = length(rel);
             if (dist < R) { s -= (o.hazard ? 3.f : .8f) * dot(d, rel) / std::max(.1f, dist); continue; }   // already in it: leave
             float along = std::clamp(dot(rel, d), 0.f, LOOK), miss = length(rel - d * along);
             if (miss < R) s -= (o.hazard ? 2.4f : 1.3f) * (1.15f - .5f * along / LOOK);

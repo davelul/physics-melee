@@ -27,7 +27,7 @@ bool aiInfo(const AiState& ai, uint16_t actor, AiInfo& out) {
     auto it = ai.brains.find(actor);
     if (it == ai.brains.end()) return false;
     const Brain& b = it->second;
-    out = {names[b.mode], b.target, b.token, b.morale, b.sw.strikes, b.sw.lastMiss};
+    out = {names[b.mode], b.target, b.token, b.morale, b.sw.strikes, b.sw.lastMiss, b.parry.noticed, b.parry.parries};
     return true;
 }
 

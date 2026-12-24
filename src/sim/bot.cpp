@@ -141,10 +141,11 @@ Intent botPlay(BotState& b, const GameState& st, uint16_t id, float dt) {
             float p; solveBallistic(we->x.pos, partPos(st, *t, P_CHEST), actorVel(st, *t), wd.projSpeed, 9.8f, yaw, p); in.pitch = p;
             if (b.drawT <= 0 && now > b.pauseUntil) b.drawT = dt, b.aimT = 0;
             if (b.drawT > 0) {
-                b.drawT += dt; in.buttons |= B_ATTACK;
+                b.drawT += dt; bool xbow = wd.cls == WC_CROSSBOW;
+                in.buttons |= !xbow ? B_ATTACK : me->draw >= .93f ? B_BLOCK : 0;
                 bool full = me->draw > .93f || (me->draw <= 0 && b.drawT > std::max(.4f, wd.drawTime * 1.3f));
                 if (full && fabsf(wrapAngle(yaw - me->yaw)) < .05f) b.aimT += dt;
-                if (b.aimT > .12f || b.drawT > wd.drawTime * 2 + 3) { in.buttons &= ~B_ATTACK; b.drawT = 0; b.pauseUntil = now + .25; }
+                if (b.aimT > .12f || b.drawT > wd.drawTime * 2 + 3) { in.buttons = xbow ? in.buttons | B_ATTACK : in.buttons & ~B_ATTACK; b.drawT = 0; b.pauseUntil = now + .25; }
             }
         } else b.drawT = 0;
     }

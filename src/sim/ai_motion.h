@@ -49,6 +49,7 @@ struct Parrier {
     bool holding(double now) const { return now < until; }
     Vector2 pose{};
     uint16_t holder = 0;       // whose swing it was
+    int noticed = 0, parries = 0;
 private:
     bool roll = false, dodge = false; double seen = -9, reactAt = 0, until = 0; float solveT = 0;
 };
@@ -80,7 +81,7 @@ public:
     Vector2 blade{};                    // current command, continuous between swings
     float lastMiss = 9;                 // closest the real blade came to the aimed part in the last strike
     float rangeBias = 0;                // learned: stand this much closer (negative) or further
-    int strikes = 0;                    // finished strikes
+    int strikes = 0;                    // strikes launched
 private:
     void solve(const GameState& st, const Actor& me, const Actor* target, float lead, const Intent& in);
     void observe(const GameState& st, const Actor& me, const Actor* target);

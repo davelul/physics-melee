@@ -9,5 +9,5 @@ void aiStep(AiState& ai, SimWorld& w, float dt);
 void aiSetDifficulty(AiState& ai, float difficulty);
 
 // What an enemy is up to, for tests and debugging.
-struct AiInfo { const char* mode; uint16_t target; bool token; float morale; int strikes; float lastMiss; };
+struct AiInfo { const char* mode; uint16_t target; bool token; float morale; int strikes; float lastMiss; int noticed, parries; };
 bool aiInfo(const AiState& ai, uint16_t actor, AiInfo& out);
