@@ -33,7 +33,6 @@ Canvas emblemCanvas(int size, float pad) {
 }
 static Pts S(std::initializer_list<V2> p, bool closed = true) { return smooth(Pts(p), closed, 8); }
 static Pts tf(const Pts& p, const Aff& a) { Pts o; for (V2 v : p) o.push_back(a.ap(v)); return o; }
-static Pts mirror(Pts p) { for (auto& v : p) v.x = -v.x; return p; }
 
 static void skull(Eng& e, V2 o = {0, 0}, float k = 1) {
     Aff a = Aff::move(o.x, o.y) * Aff::scl(k, k);
@@ -253,6 +252,33 @@ void drawMotif(Canvas& c, Motif m) {
         Pts p = arc({0, .3f}, .46f, .56f, 60, 480, 40); p = S({{0, -.95f}, {0, -.5f}, {-.4f, -.06f}, {-.46f, .5f}, {0, .9f}, {.46f, .5f}, {.4f, -.06f}, {0, -.4f}}, false);
         c.fill(Path().line(p, .2f), INK); c.fill(Path().line(p, .12f), PAPER_LT); for (size_t k = 0; k + 1 < p.size(); k += 2) { V2 t = Vector2Normalize(p[k + 1] - p[k]), n{-t.y, t.x}; e.stroke({p[k] - n * .07f - t * .04f, p[k] + n * .07f + t * .04f}, .03f); }
         for (float y : {-.56f, -.44f, -.32f}) e.shape({{-.17f, y}, {.17f, y - .04f}, {.17f, y + .08f}, {-.17f, y + .12f}}, .3f); break; }
+    case MO_BOLT: e.shape({{.3f, -.95f}, {-.5f, .1f}, {-.08f, .1f}, {-.36f, .95f}, {.54f, -.18f}, {.1f, -.18f}, {.56f, -.95f}}, .4f, GILT_LT); break;
+    case MO_ARM:
+        e.shape(S({{-.86f, .3f}, {-.5f, -.1f}, {-.1f, -.34f}, {.1f, -.8f}, {.34f, -.94f}, {.6f, -.82f}, {.62f, -.5f}, {.4f, -.34f}, {.42f, .1f}, {.1f, .52f}, {-.4f, .66f}, {-.7f, .74f}}), .5f);
+        e.shape(S({{-.94f, .3f}, {-.78f, .26f}, {-.6f, .74f}, {-.76f, .82f}, {-.92f, .6f}}), .1f, BLOOD); e.disc({-.77f, .54f}, .08f, 0); e.stroke(S({{-.2f, -.2f}, {.1f, -.3f}, {.3f, -.1f}}, false)); for (float y : {-.84f, -.72f, -.6f}) e.stroke({{.34f, y}, {.58f, y + .03f}}); break;
+    case MO_SNOW: drawStatus(c, ST_FROZEN); break;
+    case MO_CLOAK:
+        e.shape(S({{-.2f, -.84f}, {.2f, -.84f}, {.5f, -.4f}, {.66f, .3f}, {.96f, .76f}, {.5f, .7f}, {.2f, .9f}, {-.14f, .72f}, {-.6f, .88f}, {-.6f, .2f}, {-.46f, -.4f}}), .6f);
+        for (float x : {-.3f, -.05f, .2f, .42f}) e.stroke(S({{x * .4f, -.6f}, {x * .8f, 0}, {x * 1.4f, .7f}}, false), .06f); e.disc({0, -.68f}, .13f, .2f, GILT_LT); break;
+    case MO_LIPS:
+        e.shape(S({{-.92f, 0}, {-.4f, -.42f}, {-.1f, -.3f}, {0, -.24f}, {.1f, -.3f}, {.4f, -.42f}, {.92f, 0}, {.4f, .5f}, {-.4f, .5f}}), .4f, BLOOD); e.solid(S({{-.7f, .0f}, {-.3f, -.12f}, {.3f, -.12f}, {.7f, .0f}, {.3f, .26f}, {-.3f, .26f}}));
+        for (int k = -2; k <= 2; k++) e.solid({{k * .15f - .065f, -.12f}, {k * .15f + .065f, -.12f}, {k * .15f + .05f, .03f}, {k * .15f - .05f, .03f}}, PAPER_LT); break;
+    case MO_POT:
+        e.shape(S({{-.72f, -.2f}, {.72f, -.2f}, {.66f, .4f}, {.3f, .74f}, {-.3f, .74f}, {-.66f, .4f}}), .7f); e.shape(S({{-.78f, -.24f}, {0, -.36f}, {.78f, -.24f}, {0, -.1f}}), 0); for (float x : {-.4f, .4f}) e.stroke({{x, .66f}, {x * 1.2f, .92f}}, .1f, INK, false);
+        for (float x : {-.3f, 0.f, .3f}) e.stroke(S({{x, -.4f}, {x + .1f, -.56f}, {x - .06f, -.72f}, {x + .06f, -.92f}}, false), .06f); break;
+    case MO_HIDE:
+        e.shape(S({{-.3f, -.6f}, {-.14f, -.92f}, {.14f, -.92f}, {.3f, -.6f}, {.86f, -.74f}, {.8f, -.4f}, {.5f, -.16f}, {.5f, .3f}, {.86f, .62f}, {.7f, .84f}, {.24f, .62f}, {.06f, .96f}, {-.06f, .96f}, {-.24f, .62f}, {-.7f, .84f}, {-.86f, .62f}, {-.5f, .3f}, {-.5f, -.16f}, {-.8f, -.4f}, {-.86f, -.74f}}), .45f, PAPER_DK); e.stroke(S({{0, -.6f}, {.04f, 0}, {0, .6f}}, false)); break;
+    case MO_GIANT: case MO_DWARF: {
+        auto man = [&](float x, float base, float h) { Aff a = Aff::move(x, base) * Aff::scl(h, h); e.solid(tf(S({{-.12f, -1.f}, {.12f, -1.f}, {.13f, -.82f}, {.34f, -.74f}, {.38f, -.36f}, {.27f, -.36f}, {.22f, -.58f}, {.2f, 0}, {.05f, 0}, {0, -.36f}, {-.05f, 0}, {-.2f, 0}, {-.22f, -.58f}, {-.27f, -.36f}, {-.38f, -.36f}, {-.34f, -.74f}, {-.13f, -.82f}}), a)); };
+        if (m == MO_GIANT) { man(.18f, .9f, 1.8f); e.shape(S({{-.72f, .5f}, {-.6f, .5f}, {-.56f, .9f}, {-.76f, .9f}}), 0); } else { man(.3f, .9f, .75f); e.stroke({{-.5f, -.9f}, {-.5f, .9f}}, .07f, INK, false); for (int k = 0; k < 8; k++) e.stroke({{-.5f, -.85f + k * .24f}, {k % 2 ? -.3f : -.16f, -.85f + k * .24f}}, .05f, INK, false); }
+        e.stroke({{-.95f, .92f}, {.95f, .92f}}, .06f); break; }
+    case MO_WHALE:
+        e.shape(S({{-.9f, .1f}, {-.7f, -.3f}, {-.2f, -.42f}, {.3f, -.2f}, {.62f, .1f}, {.66f, -.3f}, {.5f, -.62f}, {.76f, -.5f}, {.96f, -.64f}, {.88f, -.2f}, {.8f, .3f}, {.3f, .56f}, {-.4f, .56f}, {-.86f, .4f}}), .55f);
+        e.dot({-.6f, .04f}, .055f); e.stroke(S({{-.86f, .24f}, {-.5f, .28f}, {-.3f, .16f}}, false)); e.stroke(S({{-.4f, -.44f}, {-.42f, -.7f}, {-.66f, -.84f}}, false), .07f); e.stroke(S({{-.4f, -.44f}, {-.36f, -.74f}, {-.12f, -.86f}}, false), .07f); break;
+    case MO_BOMB: skull(e, {0, .2f}, .82f); e.stroke(S({{.1f, -.46f}, {.2f, -.7f}, {.44f, -.72f}}, false), .08f); flame(e, .24f, {.52f, -.8f}); break;
+    case MO_THUMB: {
+        e.shape(S({{-.3f, .92f}, {-.34f, .2f}, {-.36f, -.4f}, {-.2f, -.84f}, {.2f, -.84f}, {.36f, -.4f}, {.34f, .2f}, {.3f, .92f}}), .4f); e.shape(S({{-.2f, -.3f}, {-.17f, -.66f}, {.17f, -.66f}, {.2f, -.3f}, {0, -.2f}}), 0);
+        for (float y : {.0f, .1f, .2f}) e.stroke({{-.2f, y}, {.2f, y}}); e.shape(S({{-.36f, .74f}, {0, .66f}, {.36f, .74f}, {.34f, .96f}, {-.34f, .96f}}), .2f, BLOOD); break; }
     default:
         e.disc({0, -.3f}, .6f, .1f, GILT); e.disc({0, -.3f}, .46f, .3f); e.stroke({{-.2f, -.5f}, {.1f, -.2f}}); e.stroke({{0, -.56f}, {.24f, -.32f}}); e.shape({{-.09f, .3f}, {.09f, .3f}, {.11f, .95f}, {-.11f, .95f}}, .7f); break;
     }
@@ -261,7 +287,8 @@ void drawMotif(Canvas& c, Motif m) {
 Motif relicMotif(uint16_t id) {
     struct K { const char* w; Motif m; };
     // Longer, more specific words first: "ravn" must not lose to "av", "hjerne" not to "hjerte".
-    static const K ks[] = {{"hjerne", MO_BRAIN}, {"hjert", MO_HEART}, {"skall", MO_SKULL}, {"dødning", MO_SKULL}, {"tarm", MO_GUT}, {"innvoll", MO_GUT}, {"slakter", MO_HOOK}, {"krok", MO_HOOK}, {"lunge", MO_LUNG}, {"pust", MO_LUNG}, {"lever", MO_LIVER}, {"galle", MO_LIVER},
+    static const K ks[] = {{"blodpølse", MO_GUT}, {"skrangle", MO_BONE}, {"beinnøkkel", MO_KEY}, {"tommel", MO_THUMB}, {"overarm", MO_ARM}, {"lemmen", MO_ARM}, {"glassmann", MO_HOURGLASS}, {"blodpakt", MO_THUMB}, {"blodbånd", MO_CHAIN}, {"kjedelyn", MO_BOLT}, {"torden", MO_BOLT}, {"lyn", MO_BOLT}, {"vinter", MO_SNOW}, {"frost", MO_SNOW}, {"kruttskalle", MO_BOMB}, {"krutt", MO_BOMB}, {"kull", MO_FLAME}, {"kappe", MO_CLOAK}, {"ord", MO_LIPS}, {"grøt", MO_POT}, {"gryte", MO_POT}, {"hud", MO_HIDE}, {"skinn", MO_HIDE},
+        {"jotun", MO_GIANT}, {"dverg", MO_DWARF}, {"hval", MO_WHALE}, {"gribb", MO_RAVEN}, {"gjøgler", MO_MASK}, {"halshugger", MO_AXE}, {"likkast", MO_HAND}, {"hender", MO_HAND}, {"ting", MO_DICE}, {"reservedel", MO_NEEDLE}, {"tyngd", MO_HAMMER}, {"rust", MO_HELM}, {"mansjett", MO_NAIL}, {"pigg", MO_NAIL}, {"handel", MO_COIN}, {"dødsdans", MO_SKULL}, {"kjeve", MO_BEAST}, {"hjerne", MO_BRAIN}, {"hjert", MO_HEART}, {"skall", MO_SKULL}, {"dødning", MO_SKULL}, {"tarm", MO_GUT}, {"innvoll", MO_GUT}, {"slakter", MO_HOOK}, {"krok", MO_HOOK}, {"lunge", MO_LUNG}, {"pust", MO_LUNG}, {"lever", MO_LIVER}, {"galle", MO_LIVER},
         {"øye", MO_EYE}, {"blikk", MO_EYE}, {"finger", MO_HAND}, {"hånd", MO_HAND}, {"neve", MO_HAND}, {"hanske", MO_HAND}, {"grep", MO_HAND}, {"krone", MO_CROWN}, {"konge", MO_CROWN}, {"terning", MO_DICE}, {"gambl", MO_DICE}, {"tann", MO_TOOTH}, {"tenner", MO_TOOTH}, {"måne", MO_MOON}, {"natt", MO_MOON},
         {"glorie", MO_SUN}, {"solen", MO_SUN}, {"sol", MO_SUN}, {"ravn", MO_RAVEN}, {"kråke", MO_RAVEN}, {"fjær", MO_FEATHER}, {"vinge", MO_FEATHER}, {"orm", MO_SNAKE}, {"slange", MO_SNAKE}, {"gift", MO_SNAKE}, {"nøkkel", MO_KEY}, {"edderkopp", MO_SPIDER}, {"spindel", MO_SPIDER}, {"talg", MO_CANDLE}, {"voks", MO_CANDLE}, {"timeglass", MO_HOURGLASS}, {"tidens", MO_HOURGLASS},
         {"flamme", MO_FLAME}, {"ild", MO_FLAME}, {"brann", MO_FLAME}, {"glo", MO_FLAME}, {"olje", MO_FLAME}, {"støvl", MO_BOOT}, {"støvel", MO_BOOT}, {"sko", MO_BOOT}, {"lenke", MO_CHAIN}, {"kjetting", MO_CHAIN}, {"rune", MO_RUNE}, {"slipe", MO_RUNE}, {"bryne", MO_RUNE}, {"stein", MO_RUNE}, {"beger", MO_CHALICE}, {"kalk", MO_CHALICE}, {"mjød", MO_CHALICE}, {"vin", MO_CHALICE}, {"øl", MO_CHALICE}, {"drikk", MO_CHALICE},
@@ -274,7 +301,7 @@ Motif relicMotif(uint16_t id) {
     for (auto& k : ks) if (n.find(k.w) != std::string::npos) return k.m;
     n = low(r.desc);
     for (auto& k : ks) if (strlen(k.w) > 3 && n.find(k.w) != std::string::npos) return k.m;
-    return (Motif)(hash1(id * 977u + 5) * MO_COUNT);
+    return (Motif)(hash1(id * 977u + 5) * (float)(int)MO_COUNT);
 }
 
 void drawRelic(Canvas& c, uint16_t id) {

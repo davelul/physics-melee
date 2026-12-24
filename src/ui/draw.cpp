@@ -163,6 +163,7 @@ void Dc::item(uint8_t kind, uint16_t id, V2 c, float size, Color tint, float sca
 void Dc::weapon(uint16_t def, V2 c, float size, float ang, Color tint, float halo) const {
     emblem(key("weap", def, (uint64_t)(int64_t)(ang * 100), (uint64_t)(halo * 10)), c, size, [&](Canvas& e) { drawWeapon(e, def, ang); if (halo) e.halo(halo * S, PAPER_LT); }, tint, 0, 1, true);
 }
+void Dc::weaponTurned(uint16_t def, V2 c, float size, float rot, Color tint) const { emblem(key("weap", def), c, size, [&](Canvas& e) { drawWeapon(e, def, 0); }, tint, rot + 1e-4f, 1, true); }
 void Dc::relic(uint16_t id, V2 c, float size, Color tint) const { item(IK_RELIC, id, c, size, tint); }
 void Dc::rect(Rectangle r, Color c) const { DrawRectangleRec(px(r), al(c)); }
 void Dc::line(V2 a_, V2 b, float w, Color c) const { g->strip({px(a_), px(b)}, {w * S, w * S}, al(c)); }
@@ -191,25 +192,18 @@ void Dc::sheet(Rectangle r, uint32_t seed) const {
 }
 void Dc::frame(Rectangle r, int style, float cs, Color tint) const {
     cs = std::min({cs, r.width / 2, r.height / 2});
-    int n = std::max(8, (int)lroundf(cs * S)); Texture2D t = g->art(key("fcorner", style), n, n, [&](Canvas& c) { drawFrameCorner(c, style); });
+    int n = std::max(8, (int)lroundf(cs * S)); bool mono = tint.r != 255 || tint.g != 255;    // tinted frames are cut from plain white
+    Texture2D t = g->art(key("fcorner", style, mono), n, n, [&](Canvas& c) { drawFrameCorner(c, style); if (mono) for (size_t i = 0; i < c.px.size(); i++) if (i % 4 != 3) c.px[i] = 255; });
     Rectangle q = px(r); q = {roundf(q.x), roundf(q.y), roundf(q.width), roundf(q.height)};
     float x0 = q.x, y0 = q.y, x1 = q.x + q.width, y1 = q.y + q.height, c = (float)n; Color k = al(tint);
     const V2 uv[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     V2 a_[4] = {{x0, y0}, {x0 + c, y0}, {x0 + c, y0 + c}, {x0, y0 + c}}, b[4] = {{x1, y0}, {x1 - c, y0}, {x1 - c, y0 + c}, {x1, y0 + c}};
     V2 d[4] = {{x1, y1}, {x1 - c, y1}, {x1 - c, y1 - c}, {x1, y1 - c}}, e[4] = {{x0, y1}, {x0 + c, y1}, {x0 + c, y1 - c}, {x0, y1 - c}};
     for (auto* p : {a_, b, d, e}) g->quad(t, p, uv, k);
-    float u = n / 100.f, w1 = std::max(7 * u, 1.2f), in = 12 * u, w2 = std::max(2 * u, 1.2f); Color m = al(mixCol(style == 2 ? GILT : INK, INK, 0));
-    if (style == 3) in = -1;
-    Color ink = al(INK);
-    if (tint.r != 255 || tint.g != 255) { ink = al(tint); m = al(tint); }
-    if (x1 - x0 > 2 * c) for (float s : {0.f, 1.f}) {
-        DrawRectangleRec({x0 + c, s ? y1 - w1 : y0, x1 - x0 - 2 * c, w1}, ink);
-        DrawRectangleRec({x0 + c, s ? y1 - 12 * u - w2 : y0 + 12 * u, x1 - x0 - 2 * c, w2}, m);
-    }
-    if (y1 - y0 > 2 * c) for (float s : {0.f, 1.f}) {
-        DrawRectangleRec({s ? x1 - w1 : x0, y0 + c, w1, y1 - y0 - 2 * c}, ink);
-        DrawRectangleRec({s ? x1 - 12 * u - w2 : x0 + 12 * u, y0 + c, w2, y1 - y0 - 2 * c}, m);
-    }
+    // the straight parts repeat the last texel column of the corner, so the rules always line up
+    const V2 ue[4] = {{1 - .5f / n, 0}, {1 - .5f / n, 0}, {1 - .5f / n, 1}, {1 - .5f / n, 1}}, vt[4] = {{0, 1 - .5f / n}, {1, 1 - .5f / n}, {1, 1 - .5f / n}, {0, 1 - .5f / n}};
+    if (x1 - x0 > 2 * c) { V2 t0[4] = {{x0 + c, y0}, {x1 - c, y0}, {x1 - c, y0 + c}, {x0 + c, y0 + c}}, b0[4] = {{x0 + c, y1}, {x1 - c, y1}, {x1 - c, y1 - c}, {x0 + c, y1 - c}}; g->quad(t, t0, ue, k); g->quad(t, b0, ue, k); }
+    if (y1 - y0 > 2 * c) { V2 l0[4] = {{x0, y0 + c}, {x0 + c, y0 + c}, {x0 + c, y1 - c}, {x0, y1 - c}}, r0[4] = {{x1, y0 + c}, {x1 - c, y0 + c}, {x1 - c, y1 - c}, {x1, y1 - c}}; g->quad(t, l0, vt, k); g->quad(t, r0, vt, k); }
 }
 void Dc::border(float b) const {
     int h = std::max(12, (int)lroundf(b * S)); Texture2D t = g->art(key("vine"), h * 4, h, drawVineTile, false, true), c = g->art(key("vcorner"), h, h, drawCorner);

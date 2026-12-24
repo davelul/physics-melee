@@ -278,6 +278,7 @@ float glyphGap(Face f, int a, int b) {
     float g = std::max(want - (n ? sum / n : 0), touch - near);
     auto digit = [](char32_t c) { return c >= '0' && c <= '9'; };
     if (digit(A.ch) && digit(B.ch)) g = std::max(g, 60.f);
+    if ((digit(A.ch) && (B.ch == '.' || B.ch == ':')) || (digit(B.ch) && (A.ch == '.' || A.ch == ':'))) g = std::max(g, 48.f);   // addresses
     return c = (int16_t)std::clamp(g, -260.f, 160.f);
 }
 std::vector<Placed> layout(Face f, float size, const std::string& s, float* width) {

@@ -2,7 +2,6 @@
 #include "ui/font.h"
 
 namespace ui {
-static Pts cat(Pts a, const Pts& b) { a.insert(a.end(), b.begin(), b.end()); return a; }
 
 static void vineLeaf(Canvas& c, V2 o, float ang, float s, Color col, Color vein) {
     Aff t = c.T; c.T = t * Aff::move(o.x, o.y) * Aff::rot(ang) * Aff::scl(s, s);
@@ -150,7 +149,7 @@ void drawSheet(Canvas& c, float k, uint32_t seed) {
         float a = in + sh; if (a <= .003f) continue;
         if (in > 0) {
             const uint8_t* q = &tile.px[((size_t)(y + (int)seed * 37) % 256 * 256 + (x + (int)seed * 91) % 256) * 4];
-            float rim = saturate(d / 26), t = .62f + .38f * rim;
+            float rim = saturate(d / 20), t = .76f + .24f * rim;
             Color col{(uint8_t)(q[0] * (t + .06f * (1 - rim))), (uint8_t)(q[1] * t), (uint8_t)(q[2] * (t - .08f * (1 - rim))), 255};
             col = mixCol(col, INK, saturate(1.2f - d) * .85f);
             p[0] = (uint8_t)(col.r * in / a + INK.r * sh / a); p[1] = (uint8_t)(col.g * in / a + INK.g * sh / a); p[2] = (uint8_t)(col.b * in / a + INK.b * sh / a);

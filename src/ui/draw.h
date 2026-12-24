@@ -53,7 +53,8 @@ struct Dc {     // drawing context: logical units, origin at the pane's top left
     void emblem(uint64_t k, V2 c, float size, const std::function<void(Canvas&)>& draw, Color tint = WHITE, float rot = 0, float scale = 1, bool lazy = false) const;
     void motif(Motif m, V2 c, float size, Color tint = WHITE, float rot = 0, float scale = 1) const;
     void item(uint8_t kind, uint16_t id, V2 c, float size, Color tint = WHITE, float scale = 1, float halo = 0) const;
-    void weapon(uint16_t def, V2 c, float size, float ang, Color tint = WHITE, float halo = 0) const;   // upright picture rotated by ang on the GPU-free path
+    void weapon(uint16_t def, V2 c, float size, float ang, Color tint = WHITE, float halo = 0) const;
+    void weaponTurned(uint16_t def, V2 c, float size, float rot, Color tint = WHITE) const;   // for animation: one picture, turned by the GPU
     void relic(uint16_t id, V2 c, float size, Color tint = WHITE) const;
     void rect(Rectangle r, Color c) const;
     void line(V2 a, V2 b, float w, Color c) const;

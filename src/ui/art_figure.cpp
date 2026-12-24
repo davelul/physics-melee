@@ -56,8 +56,9 @@ Aff figPartXf(PartId p) {
     return t;
 }
 Rectangle figPartRect(PartId p) {
+    static Rectangle cache[PART_COUNT]; Rectangle& r = cache[p]; if (r.width > 0) return r;
     Path q; q.add(Path().poly(scaleAbout(smooth(mir(outline(p), isLeft(p) ? -1.f : 1.f), true, 4), 1, .024f)), figPartXf(p));
-    V2 lo, hi; q.bounds(lo, hi); return {lo.x, lo.y, hi.x - lo.x, hi.y - lo.y};
+    V2 lo, hi; q.bounds(lo, hi); return r = {lo.x, lo.y, hi.x - lo.x, hi.y - lo.y};
 }
 V2 figStump(PartId p) { const PartInfo& i = partInfo(p); return (figPartXf(i.parent == P_NONE ? p : i.parent) * Aff::move(-(-partInfo(i.parent == P_NONE ? p : i.parent).centre.x), -partInfo(i.parent == P_NONE ? p : i.parent).centre.y)).ap({-i.joint.x, i.joint.y}); }
 

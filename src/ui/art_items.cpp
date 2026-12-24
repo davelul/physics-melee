@@ -104,7 +104,7 @@ void drawWeapon(Canvas& c, uint16_t id, float ang) {
     CpuMesh m = buildWeaponMesh(id);
     if (m.empty()) { drawMotif(c, MO_SWORD); return; }
     Vector3 lo, hi; m.bounds(lo, hi);
-    if (d.cls == WC_SHIELD) { engraveMesh(c, m, quatYaw(PI - .4f), 0, .9f, 1); return; }
+    if (d.cls == WC_SHIELD) { engraveMesh(c, m, quatYaw(-.4f), 0, .9f, 1); return; }
     float w = std::max(hi.x - lo.x, hi.z - lo.z), l = hi.y - lo.y;
     float boost = d.cls == WC_BOW || d.cls == WC_CROSSBOW ? 1.f : std::clamp(l / (w * 6), 1.2f, 2.3f);
     engraveMesh(c, m, d.cls == WC_CROSSBOW ? QuaternionMultiply(QuaternionFromAxisAngle({1, 0, 0}, .5f), quatYaw(.6f)) : quatYaw(-.45f), ang, .97f, boost);
