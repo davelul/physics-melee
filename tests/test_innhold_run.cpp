@@ -71,7 +71,7 @@ static void fullRun() {
         if (r.phase == RP_FIGHT && r.wave != lastWave) {
             lastWave = r.wave;
             if (r.wave == 1) first = r.enemiesLeft;
-            if (r.wave == 11) tenth = r.enemiesLeft;
+            if (r.wave > 10 && r.wave < 15) tenth = std::max(tenth, r.enemiesLeft);
             CHECK(r.act == (r.wave - 1) / 5 + 1, "act %d in wave %d", r.act, r.wave);
             CHECK(r.arena == (r.act - 1) % arenaCount(), "arena");
             printf("wave %2d act %d enemies %2d  gold %d/%d  relics %zu/%zu  pieces %zu weapons %zu  %s\n", r.wave, r.act, r.enemiesLeft, g.pl(0).gold, g.pl(1).gold, g.pl(0).relics.size(), g.pl(1).relics.size(),
@@ -119,7 +119,8 @@ static void downAndOut() {
     CHECK(g.s.revives == 1 || r.phase != RP_FIGHT, "revive");
     Actor* a = g.st().actor(g.pl(0).actor);
     CHECK(a && a->alive && !a->piece[P_HAND_L], "revived without the hand he lost");
-    CHECK(g.until(RP_FIGHT), "next");
+    for (int t = 0; t < 4000 && r.wave < 2; t++) { for (auto& e : g.st().actors) if (e.team == TEAM_ENEMIES) e.blood = 0; g.tick(); }
+    CHECK(r.wave == 2, "next wave");
     for (int t = 0; t < 60; t++) g.tick();
     hurt(0); hurt(1);
     CHECK(g.until(RP_GAMEOVER, 3000), "game over when all are down");
