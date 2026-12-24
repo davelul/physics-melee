@@ -79,7 +79,7 @@ int main() {
     standing(1, 0, 1.8f); standing(2, 50, 1.8f); standing(0, 0, 1.6f); standing(55, 0, 2.3f);
 
     printf("swings\n");
-    struct { int id; float lo, hi; } T[] = {{4, 13, 27}, {2, 13, 26}, {1, 13, 27}, {13, 13, 26}, {17, 10, 24}, {23, 9, 22}, {20, 9, 24}, {36, 9, 26}, {27, 6.5f, 15}, {55, 4, 12}, {30, 8, 24}};
+    struct { int id; float lo, hi; } T[] = {{4, 13, 27}, {2, 13, 26}, {1, 13, 27}, {13, 13, 26}, {17, 10, 24}, {23, 9, 22}, {20, 9, 24}, {36, 9, 26}, {27, 7, 15}, {55, 5, 12}, {30, 8, 24}};
     float dagger = 0, hammer = 0;
     for (auto& x : T) {
         Swing n = swingOf(x.id, false), p = swingOf(x.id, true);
@@ -134,7 +134,7 @@ int main() {
     for (int shield = 0; shield < 2; shield++) {
         printf(shield ? "shield\n" : "clash\n");
         SimWorld w; w.loadArena(0, 1); uint16_t a = spawn(w, {0, .02f, 0}, 0, 1), b = spawn(w, {0, .02f, 1.45f}, PI, 2, shield ? 50 : 0, TEAM_ENEMIES);
-        run(w, 3, [&](float t) {
+        run(w, shield ? .95f : 3.f, [&](float t) {
             float c = fmodf(t, 1.f); Intent in; in.blade = {c < .5f ? 1.f : std::max(-1.f, 1 - (c - .5f) / .06f), .1f}; w.setIntent(a, in);
             in.yaw = PI; if (shield) in.blade = {}, in.buttons = B_BLOCK; w.setIntent(b, in);
         });

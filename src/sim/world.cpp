@@ -572,8 +572,9 @@ void SimWorld::Impl::cleanup(float) {
         size_t over = std::min({w.st.pieces.size() - BUDGET, v.size(), (size_t)12});
         for (size_t k = 0; k < over; k++) w.removePiece(v[k].second);
         if (over == 0 || w.st.pieces.size() > BUDGET + 24) {
-            uint16_t worst = 0; float best = 6;
-            for (auto& a : w.st.actors) if (!a.alive && a.player < 0) { float q = acts[a.id].deadT + away(a.pos); if (q > best) { best = q; worst = a.id; } }
+            // whole corpses go last, and only once nobody has use for them
+            uint16_t worst = 0; float best = 14;
+            for (auto& a : w.st.actors) if (!a.alive && a.player < 0 && acts[a.id].deadT > 8) { float q = acts[a.id].deadT + away(a.pos); if (q > best) { best = q; worst = a.id; } }
             if (worst) w.removeActor(worst);
         }
     }

@@ -10,7 +10,7 @@
 constexpr float SIM_DT = 1.0f / 120.0f;
 
 // Shoulder the third-person camera orbits around; the simulation needs it to aim bows at the crosshair.
-constexpr float CAM_HEIGHT = 1.60f, CAM_SIDE = .42f;
+constexpr float CAM_HEIGHT = 1.68f, CAM_SIDE = .60f;
 inline Vector3 cameraPivot(const Vector3& feet, float height, float yaw) {
     return feet + Vector3{0, CAM_HEIGHT * height / 1.8f, 0} + yawRight(yaw) * CAM_SIDE;
 }
@@ -41,6 +41,7 @@ struct ActorSim {
     float punchT[2]{}; int punchHand = 0;
     float aimW = 0;                 // 0..1 bow/crossbow raised
     Vector3 aim{0, 0, 1};           // unit, from the weapon to what the player looks at
+    float handLag = 0;              // added to blade.x for hands and shoulders, so they wait for a heavy weapon
     float twistHip = 0, twistChest = 0;
     Vector3 lean{};                 // world, radians toward x/z
     Vector3 push{};                 // knockback velocity, decays; see SimWorld::shove
@@ -54,6 +55,7 @@ struct ActorSim {
     float legScore[2]{1, 1};        // 1 sound, .5 foot gone, 0 useless
     uint16_t prevButtons = 0;
     Vector2 prevBlade{};
+    float bladeV = 0;              // how fast the blade target moves, units/s; input comes in frames, not ticks
     bool kickHit = false;
 };
 

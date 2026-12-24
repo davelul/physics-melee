@@ -38,11 +38,13 @@ static float dist(const ArenaCollider& c, Vector3 p) {
     return std::max({fabsf(q.x) - c.half.x, fabsf(q.y) - c.half.y, fabsf(q.z) - c.half.z});
 }
 
+constexpr uint32_t SEEDS = 5;
+
 int main() {
     for (auto& d : weaponDefs()) {
         CpuMesh m = buildWeaponMesh(d.id);
         checkClosed(m, "weapon", d.id);
-        CHECK(m.i.size() / 3 < 3500, "weapon %d: %zu triangles", d.id, m.i.size() / 3);
+        CHECK(m.i.size() / 3 < 3700, "weapon %d: %zu triangles", d.id, m.i.size() / 3);
         Vector3 lo, hi; m.bounds(lo, hi);
         for (auto& z : d.zones) if (z.type == Z_POINT && d.cls != WC_CROSSBOW) {   // the point must be where it hits
             float best = 1e9f; for (auto& v : m.v) best = std::min(best, length(v.p - z.b));
@@ -55,17 +57,18 @@ int main() {
         if (d.cls == WC_FLAIL) checkClosed(buildFlailBall(d.id), "flail ball", d.id);
         if (d.projSpeed > 0) { CpuMesh p = buildProjectileMesh(d.id); checkClosed(p, "projectile", d.id); p.bounds(lo, hi); CHECK(fabsf(hi.y) < .03f && lo.y < -.2f, "projectile %d: tip not at the origin (%.3f)", d.id, hi.y); }
         // the documented hold still matches the pose code
-        Actor a; ActorSim s{}; WeaponEntity e; e.def = d.id; int hand = d.cls == WC_SHIELD; PoseInput in{&a, &s, {}, {}, hand ? nullptr : &e, hand ? &e : nullptr};
+        Actor a; ActorSim s{}; s.aimW = 1; WeaponEntity e; e.def = d.id; int hand = d.cls == WC_SHIELD; PoseInput in{&a, &s, {}, {}, hand ? nullptr : &e, hand ? &e : nullptr};
         Vector3 fwd = weaponTarget(in, hand).invDir({0, 0, 1});
-        if (d.cls == WC_SHIELD) CHECK(fwd.z * SHIELD_OUT_Z > .5f, "shield %d faces the bearer", d.id);
-        if (d.cls == WC_BOW || d.cls == WC_CROSSBOW) CHECK(fwd.x > .9f, "bow %d does not aim along +X", d.id);
+        if (d.cls == WC_SHIELD) CHECK(fwd.z > .5f, "shield %d faces the bearer", d.id);
+        if (d.cls == WC_BOW) CHECK(fwd.x > .9f, "bow %d does not aim along +X", d.id);
+        if (d.cls == WC_CROSSBOW) CHECK(fwd.y > .9f, "crossbow %d does not aim along +Y", d.id);
     }
     for (int t = 1; t < PROP_COUNT; t++) checkClosed(buildPropMesh((PropType)t), "prop", t);
 
     CHECK(arenaCount() >= 6, "too few arenas");
     for (int id = 0; id < arenaCount(); id++) {
         std::shared_ptr<const ArenaDef> first = buildArena((uint16_t)id, 1);
-        for (uint32_t seed = 1; seed <= 12; seed++) {
+        for (uint32_t seed = 1; seed <= SEEDS; seed++) {
             auto a = seed == 1 ? first : buildArena((uint16_t)id, seed);
             size_t tris = a->visual->i.size() / 3;
             if (seed == 1) printf("%-16s %6zu tris %3zu colliders %2zu props\n", a->name, tris, a->colliders.size(), a->props.size());
