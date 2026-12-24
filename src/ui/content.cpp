@@ -100,7 +100,7 @@ std::vector<std::string> ballad(const RunState& r, bool victory) {
         {"Nå tier hver tunge og luen må av,", "for {N} går som konger den dag til sin grav.", "Så mange som {K} gikk foran på rad,", "og selv gamle Døden sto stille og glad."},
         {"I {W} bølger sto {N} på vakt,", "og ingen ved bordet har større makt.", "Men stålet blir sløvt, og det røde blir svart,", "og alt som har hode, mister det snart."}};
     static const std::vector<V> won = {
-        {"Kong Harald er død for den andre gang,", "så løft deres beger og syng denne sang.", "Det var {N} som vant, og tronen står fri –", "men den er litt våt, så la den bare bli."},
+        {"Kong Ragnvald er død for den andre gang,", "så løft deres beger og syng denne sang.", "Det var {N} som vant, og tronen står fri –", "men den er litt våt, så la den bare bli."},
         {"Hør klokkene ringe og galgene le,", "for {N} står igjen der det ingen kan se", "at {K} har falt for den blanke egg,", "unntatt på gulvet, på tak og på vegg."}};
     auto& pool = victory ? won : r.wave <= 3 || kills < 6 ? early : r.wave <= 9 ? mid : late;
     V v = pool[(r.seed * 7 + r.wave) % pool.size()];

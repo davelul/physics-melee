@@ -163,18 +163,19 @@ void Renderer::Impl::gatherWeapons(const FrameInput& in) {
             Vector3 tipT{}, tipB{};
             if (!bowNocks(w.def, tipT, tipB)) { addItem(d, x); continue; }
             float draw = a ? saturate(a->draw) : 0;
-            d.bend = cross ? 0 : draw * .17f / std::max(.2f, fabsf(tipT.y));
+            d.bend = cross ? 0 : draw * .17f / std::max(.2f, fabsf(tipT.y));   // bows shoot along +X, crossbows along +Y
             addItem(d, x);
-            auto tipAt = [&](Vector3 t) { return x.apply({t.x - d.bend * t.y * t.y, t.y, t.z}); };
+            auto tipAt = [&](Vector3 t) { return cross ? x.apply(t) : x.apply({t.x - d.bend * t.y * t.y, t.y, t.z}); };
+            const Vector3 fly = cross ? Vector3{0, 1, 0} : Vector3{1, 0, 0};
             Vector3 top = tipAt(tipT), bot = tipAt(tipB);
             Vector3 nock = lerp(top, bot, .5f);
-            if (a) nock += x.dir({-draw * (cross ? .16f : .42f), 0, 0});
+            if (a) nock += x.dir(fly * (-draw * (cross ? .16f : .42f)));
             rod(d, top, nock, .0026f); rod(d, nock, bot, .0026f);
             if (a && draw > .02f) {
                 const Model& ar = model(2, w.def);
                 DrawItem q; q.mesh = &ar.g; q.objId = objOf(w.id + 41000); q.lineId = 20; q.player = d.player; q.maxFade = .35f;
-                Vector3 aim = x.dir({1, 0, 0});
-                addItem(q, {nock + aim * -ar.g.lo.y + x.dir({0, cross ? .008f : 0.f, 0}), quatFromUpSide(aim, {0, 1, 0})});
+                Vector3 aim = x.dir(fly);
+                addItem(q, {nock + aim * -ar.g.lo.y + x.dir({0, 0, cross ? .008f : 0.f}), quatFromUpSide(aim, cross ? Vector3{0, 1, .01f} : Vector3{0, 1, 0})});
             }
             continue;
         }

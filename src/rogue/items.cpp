@@ -334,7 +334,7 @@ const std::vector<EnemyDef>& enemyDefs() {
         {AK_SHIELDBEARER, "Skjoldbærer", 1.8f, 1.05f, 1.05f, 2.4f, .65f, 1.4f, {32, 2, 23, 7}, {52, 51, 50}, {11, 12, 16, 18, 13}, .55f, 10, 4, 1},
         {AK_BOSS_BUTCHER, "Mester Rolf, Slakteren", 2.35f, 1.65f, 2.3f, 2.7f, .55f, 5.f, {65}, {}, {37, 38, 39}, 1.f, 70, 30, 1},
         {AK_BOSS_TWINBLADE, "Tvillingen", 1.92f, .95f, 1.7f, 4.4f, .95f, 3.f, {69}, {69}, {7, 9, 36, 30}, 1.f, 110, 45, 2},
-        {AK_BOSS_KING, "Kong Harald den Døde", 2.15f, 1.3f, 2.2f, 3.f, .9f, 6.f, {64}, {}, {26, 27, 28, 29, 25}, 1.f, 180, 70, 3},
+        {AK_BOSS_KING, "Kong Ragnvald den Døde", 2.15f, 1.3f, 2.2f, 3.f, .9f, 6.f, {64}, {}, {26, 27, 28, 29, 25}, 1.f, 180, 70, 3},
     };
     return d;
 }

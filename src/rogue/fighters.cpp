@@ -501,7 +501,7 @@ uint16_t DI::spawnEnemy(ActorKind kind, bool elite, Vector3 pos) {
     a->poise = e.poise * (elite ? 1.5f : 1);
     std::string name = e.name;
     if (elite) name = std::string(FIRST[rng.i((int)std::size(FIRST))]) + TITLE[x.affix];
-    if (boss) name = kind == AK_BOSS_BUTCHER ? "Mester Rolf" : kind == AK_BOSS_KING ? "Kong Harald" : "Tvillingen";
+    if (boss) name = kind == AK_BOSS_BUTCHER ? "Mester Rolf" : kind == AK_BOSS_KING ? "Kong Ragnvald" : "Tvillingen";
     copyText(a->name, sizeof a->name, name);
     ActorSim* s = w->actorSim(id);
     s->moveSpeed = x.speed; s->weaponForce = x.force; s->damageMul = dmg; s->armorMul = armorMul;

@@ -221,6 +221,7 @@ void vitalsStep(SimWorld& w, float dt) {
         if (fresh & (left | right)) w.knockdown(id, a->player >= 0 ? 1.f : 1.8f);          // the leg folds
         bool wreck = (spineHigh || spineLow) && a->piece[P_PELVIS];
         if (wreck) w.knockdown(id, .3f);
+        if (a->player >= 0 && (wreck || a->blood < FAINT_BLOOD)) { die(c, w, id, wreck ? DC_SPINE : DC_BLOOD); s.lastBlood = a->blood; continue; }   // a player who cannot get up can be helped up
         if (a->blood < FAINT_BLOOD && !s.isDying) w.knockdown(id, .5f);
 
         // ---- death

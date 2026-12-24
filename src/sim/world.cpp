@@ -380,6 +380,7 @@ void SimWorld::addDent(uint32_t id, const Dent& d) {
     if (!p || !p->armorMesh) return;
     p->dents.push_back(d);
     p->armorMesh = applyDents(*p->armorMesh, {d});
+    if (p->flesh) p->flesh = crushFlesh(*p->flesh, {d});   // the body gives way under the plate
     p->meshRev++;
 }
 void SimWorld::shatterArmor(uint32_t id) {

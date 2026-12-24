@@ -213,7 +213,7 @@ void Ui::Impl::endScreen(Pane& p, int view) {
     d.sheet({x, y, w, hh}, 50); Rectangle in{x + 24, y + 24, w - 48, hh - 48}; d.frame(in, 4, 70); float cx = x + w / 2, yy = y + 84;
     d.text(F_ITALIC, 20, {cx, yy - 18}, won ? "En ny og nesten utrolig vise om" : "En ny og sandferdig vise om", INK, AL_CENTER);
     d.fit(F_BLACK, wide ? 58.f : 48.f, {cx, yy + 38}, w - 180, joinNames(r), INK, AL_CENTER); yy += 74;
-    d.text(F_ITALIC, 21, {cx, yy}, won ? "som slo Kong Harald i hjel for andre gang" : "som falt i " + roman(std::max(1, r.act)) + ". akt, bølge " + std::to_string(r.wave), INK, AL_CENTER);
+    d.text(F_ITALIC, 21, {cx, yy}, won ? "som slo Kong Ragnvald i hjel for andre gang" : "som falt i " + roman(std::max(1, r.act)) + ". akt, bølge " + std::to_string(r.wave), INK, AL_CENTER);
     // the print: a skull between crossed arms, or the crown
     int np = 0; for (auto& q : r.players) np += q.connected;
     float ph = 158 + 22.f * (4 - std::max(1, np)), pw = ph * 2.75f; Rectangle pr{cx - pw / 2, yy + 22, pw, ph}; d.art(key("endprint", won), pr, [&](Canvas& k) {

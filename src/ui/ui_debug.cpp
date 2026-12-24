@@ -24,10 +24,10 @@ bool uiDebugState(int n, GameState& st, UiContext& uc, float W, float H) {
     uc.screen = UiContext::GAME; uc.st = &st;
     RunState& r = st.run; r.seed = 7; r.act = 2; r.wave = 7; r.enemiesLeft = 5; r.phaseTime = 38;
     auto arm = [](int want) { return (uint16_t)std::min<int>(want, (int)armorDefs().size() - 1); }; auto wep = [](int want) { return (uint16_t)std::min<int>(want, (int)weaponDefs().size() - 1); }; auto rel = [](int want) { return (uint16_t)std::min<int>(want, (int)relicDefs().size() - 1); };
-    PlayerSlot& p0 = r.players[0]; p0.connected = true; strcpy(p0.name, "Petter"); p0.gold = 86; p0.kills = 41; p0.dismembers = 67; p0.combo = 7; p0.comboTime = 4; p0.weapons[0] = wep(13); p0.weapons[1] = wep(50); p0.weapons[2] = wep(18); p0.arrows = 17; p0.actor = 1; p0.startClass = 0; p0.startWeapon = 1; p0.rerollCost = 9;
+    PlayerSlot& p0 = r.players[0]; p0.connected = true; strcpy(p0.name, "Spiller 1"); p0.gold = 86; p0.kills = 41; p0.dismembers = 67; p0.combo = 7; p0.comboTime = 4; p0.weapons[0] = wep(13); p0.weapons[1] = wep(50); p0.weapons[2] = wep(18); p0.arrows = 17; p0.actor = 1; p0.startClass = 0; p0.startWeapon = 1; p0.rerollCost = 9;
     p0.relics = {rel(1), rel(1), rel(6), rel(18), rel(24), rel(31), rel(44)};
     PlayerSlot& p1 = r.players[1]; p1.connected = true; strcpy(p1.name, "Kari Ødegård"); p1.gold = 23; p1.kills = 29; p1.dismembers = 38; p1.combo = 2; p1.comboTime = 2; p1.weapons[0] = wep(42); p1.weapons[1] = wep(4); p1.arrows = 5; p1.actor = 2; p1.startClass = 2; p1.startWeapon = wep(41); p1.ready = true; p1.rerollCost = 9; p1.relics = {rel(8), rel(22)};
-    Actor& a = person(st, 1, 0, "Petter", {0, 0, 0}, {arm(16), arm(21), arm(7), arm(13)}, &p0); a.blood = .82f; a.stamina = .7f; a.blade = {.6f, .4f};
+    Actor& a = person(st, 1, 0, "Spiller 1", {0, 0, 0}, {arm(16), arm(21), arm(7), arm(13)}, &p0); a.blood = .82f; a.stamina = .7f; a.blade = {.6f, .4f};
     Actor& b = person(st, 2, 1, "Kari Ødegård", {1.6f, 0, 3.5f}, {arm(5), arm(12)}, &p1); b.blood = .45f; b.stamina = .4f;
     auto hold = [&](uint16_t actor, uint16_t def, int hand) { WeaponEntity w; w.id = (uint32_t)st.weapons.size() + 1; w.def = def; w.holder = actor; w.hand = (uint8_t)hand; st.actor(actor)->weapon[hand] = w.id; st.weapons.push_back(w); };
     hold(1, p0.weapons[0], 0); hold(2, p1.weapons[0], 0);

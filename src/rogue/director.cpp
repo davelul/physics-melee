@@ -32,6 +32,14 @@ constexpr const char* BOSS_LINES[] = {
     "KONG HARALD DEN DØDE\n«Knel. Eller bli kortere.»",
 };
 constexpr int WAVES_PER_ACT = 5, LAST_WAVE = 15;
+// The king is always met in his own hall (5); the way there differs from run to run.
+uint16_t arenaForAct(int act, uint32_t seed) {
+    static constexpr uint16_t FIRST[] = {0, 1, 3}, SECOND[] = {2, 4, 6, 7};
+    if (act == 1) return FIRST[Rng(seed).i(3)];
+    if (act == 2) return SECOND[Rng(seed + 1).i(4)];
+    if (act % 3 == 0) return 5;
+    return (uint16_t)((Rng(seed + 2).i(5) + act) % 5);
+}
 float rarityWeight(int rarity, int act, bool rich) {
     if (rich) return rarity == 0 ? 10.f : rarity == 1 ? 45.f : rarity == 2 ? 34.f : 11.f;
     return rarity == 0 ? 54.f : rarity == 1 ? 32.f : rarity == 2 ? 5.f + 2.5f * act : 7.f;
@@ -141,7 +149,7 @@ void Director::Impl::startWave() {
     r.act = act; r.phase = RP_FIGHT; r.phaseTime = 0; r.bossActor = 0;
     calm = 0; clearT = -1; overT = -1; gate = rng.i(97); pack = 0;
 
-    uint16_t arena = (uint16_t)((act - 1) % std::max(1, arenaCount()));
+    uint16_t arena = arenaForAct(act, r.seed);
     if (arena != r.arena) {     // everything in the old arena is gone, players step through the gate as they are
         Scars sc[MAX_PLAYERS];
         for (int s = 0; s < MAX_PLAYERS; s++) if (slot(s).connected && slot(s).actor) { stowWeapons(s); sc[s] = scars(s); }

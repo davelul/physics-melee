@@ -334,6 +334,7 @@ void main() {
 #endif
 
     // ---- lay the ink
+    vec3 glow = base;
     float fog = 1. - exp(-pow(z / uInk.w, 1.6));
 #ifdef DYN
     fog *= .55;
@@ -363,7 +364,7 @@ void main() {
     // scenery is printed from its own, paler plate so that black belongs to the figures
     lineCol = mix(ink, inv ? uTone.rgb : paper * uTone.rgb * .8, (inv ? .38 : .26) + .26 * smoothstep(5., 20., z));
 #endif
-    vec3 c = mix(base, lineCol, k);
+    vec3 c = surf == 13 ? glow : mix(base, lineCol, k);
 #ifdef DYN
     if ((fl & FL_WET) != 0) {     // organs
         float lit = sat(ndl * .5 + .5) * (.55 + .45 * shadow);

@@ -12,6 +12,11 @@ if(CCACHE)
   set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
 endif()
 
+if(MSVC)
+  add_compile_options(/utf-8 /bigobj)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
+endif()
+
 # ---------------------------------------------------------------- dependencies
 # Set RS_DEPS_DIR to a folder holding raylib/ jolt/ enet/ earcut/ checkouts to skip downloads.
 include(FetchContent)
