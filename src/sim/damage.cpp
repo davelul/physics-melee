@@ -239,6 +239,24 @@ SweepResult sweepSite(CutSite& s, Vector3 a0, Vector3 b0, Vector3 a1, Vector3 b1
     if (n > 0) r.centre = sum * (1 / n);
     return r;
 }
+Wound gashOf(const CutSite& s, const std::vector<int>* cells, Vector3 edge, Vector3 dir) {
+    float s0 = 1e9f, s1 = -1e9f, d0 = 1e9f, d1 = -1e9f;
+    auto add = [&](int i) {
+        Vector3 q = s.u * (s.u0 + (i % s.nu + .5f) * s.cell) + s.v * (s.v0 + (i / s.nu + .5f) * s.cell);
+        float a = dot(q, edge), b = dot(q, dir);
+        s0 = std::min(s0, a); s1 = std::max(s1, a); d0 = std::min(d0, b); d1 = std::max(d1, b);
+    };
+    if (cells) for (int i : *cells) add(i);
+    else for (size_t i = 0; i < s.cut.size(); i++) if (s.cut[i]) add((int)i);
+    float half = s.cell * .5f;
+    Wound x; x.kind = Wound::GASH; x.dir = dir; x.edge = edge;
+    x.depth = d1 - d0 + 2 * half; x.halfLen = (s1 - s0) * .5f + half;
+    x.width = std::clamp(.003f + x.depth * .14f, .004f, .02f);
+    x.tip = s.o + edge * ((s0 + s1) * .5f) + dir * (d1 + half);
+    Vector3 n = normalize(cross(edge, dir));
+    if (s.sumW > 0) x.tip += n * dot(s.sumC * (1 / s.sumW) - x.tip, n);
+    return x;
+}
 bool siteReady(const CutSite& s, PartId part, bool finished) {
     float all = s.sumAll, f = s.sumCut / std::max(all, 1e-6f), ba = s.boneAll(), bf = ba > .05f ? s.boneCut() / ba : 1;
     if (f > .94f && bf > .9f) return true;
@@ -290,7 +308,9 @@ uint32_t sever(CombatState& c, SimWorld& w, uint32_t id, CutSite s, Vector3 vel,
         if (!x->attached) in.internal = 0;
         for (PartId part : {P_HEAD, P_CHEST}) if (x->part == part) {
             Vector3 oc = organCentre(bodyOf(w, *x), part, part == P_HEAD ? M_BRAIN : M_HEART);
-            if (dot(oc, face.n) > face.d + .01f) (part == P_HEAD ? in.brain : in.heart) = 1;
+            if (length(oc) == 0 || dot(oc, face.n) <= face.d + .01f) continue;
+            (part == P_HEAD ? in.brain : in.heart) = 1;
+            if (part == P_HEAD && x->attached) c.act[x->actor].cause = DC_DECAP;     // only a neck stump is left
         }
         if (s.total[M_SPINE] > .1f && s.done[M_SPINE] / s.total[M_SPINE] > .5f) in.spine = 1;
     }
@@ -421,7 +441,6 @@ ArmorHit strikeArmor(CombatState& c, SimWorld& w, uint32_t id, Vector3 lp, Vecto
     Piece* p = w.st.piece(id);
     if (!p || !p->armor || !p->armorMesh) return r;
     const BodyDef& b = bodyOf(w, *p);
-    Vector3 lo, hi; p->armorMesh->bounds(lo, hi);
     Vector3 g = skinNormal(b, *p, lp);
     // the blow's own way in first (visors and gaps count), then straight above the spot
     float t = rayMesh(*p->armorMesh, lp - ld * .14f, ld);
@@ -642,7 +661,8 @@ float hurtSlice(SimWorld& w, uint32_t id, Vector3 a0, Vector3 b0, Vector3 a1, Ve
     SweepResult r = sweepSite(*s, A0, B0, A1, B1, 1, E, a && a->alive && p->attached ? toughness(*a) : .8f, nullptr);
     if (r.area > 0) hurtTissue(c, w, id, s, r.cm2, .02f);
     if (r.bone) w.emit({EV_CUT, M_BONE, 0, id, 0, p->x.apply(r.firstBone), normalize(a1 - a0) * 12, p->x.dir(s->n), r.work});
-    if (siteReady(*s, p->part, false)) sever(c, w, id, *s, normalize(a1 - a0) * 8, true);
+    if (r.area > 0) { Wound g = gashOf(*s, nullptr, s->u, s->v); putWound(w, id, g, s->hasWound ? &s->wound : nullptr); s->wound = g; s->hasWound = true; }
+    if (siteReady(*s, p->part, !r.stopped)) sever(c, w, id, *s, normalize(a1 - a0) * 8, true);
     return spent + r.work;
 }
 void hurtExplosion(SimWorld& w, Vector3 pos, float radius, float E, uint16_t attacker, uint32_t status) {

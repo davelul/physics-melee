@@ -14,6 +14,7 @@ struct CutSite {
     float sumAll = 0, sumCut = 0;
     Vector3 sumN{}, sumC{}; float sumW = 0;        // area-weighted true surface swept by the blade
     uint32_t id = 0, used = 0;
+    bool hasWound = false; Wound wound;            // the gash hurtSlice() keeps up to date
     float boneAll() const { return total[M_BONE] + total[M_MARROW]; }
     float boneCut() const { return done[M_BONE] + done[M_MARROW]; }
 };
@@ -37,7 +38,7 @@ struct ActorInj {
     float burn = 0, poison = 0, stun = 0, frozen = 0, blind = 0, burnTick = 0;
     float painCd = 0, twitch = 0, lastBlood = 1, legDown = 0;
     bool dead = false, down = false;
-    uint16_t disabled = 0;
+    uint16_t disabled = 0, lost = 0;
 };
 struct Track {
     enum Mode : uint8_t { CUT, STUCK, STAB, STAB_STUCK, GHOST } mode = CUT;
@@ -96,6 +97,8 @@ struct SweepResult {
 };
 // Moves the edge a0b0 -> a1b1 (part-local) through the raster until energy runs out.
 SweepResult sweepSite(CutSite& s, Vector3 a0, Vector3 b0, Vector3 a1, Vector3 b1, float tMax, float energy, float costMul, std::vector<int>* cells);
+// The gash these raster cells add up to; cells = null takes everything cut so far.
+Wound gashOf(const CutSite& s, const std::vector<int>* cells, Vector3 edge, Vector3 dir);
 void hurtTissue(CombatState& c, SimWorld& w, uint32_t piece, const CutSite* s, const float cm2[MAT_COUNT], float depth);
 bool siteReady(const CutSite& s, PartId part, bool finished);
 // Splits along the surface the blade really swept, nudging the plane when only a sliver would come off.

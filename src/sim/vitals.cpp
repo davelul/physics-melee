@@ -96,7 +96,7 @@ void healActor(SimWorld& w, uint16_t id, float amount) {
     CombatState& c = combatOf(w);
     ActorInj& s = c.act[id];
     float k = saturate(1 - amount);
-    s.shock *= k; s.isDying = false; s.dying = 0; s.down = false;
+    s.shock *= k; s.isDying = false; s.cause = DC_BLOOD; s.dying = 0; s.down = false;
     a->status &= ~ST_DOWN;
     for (auto x : a->piece) if (x) {
         PieceInj& in = c.inj[x];
@@ -206,6 +206,11 @@ void vitalsStep(SimWorld& w, float dt) {
             if (v < .97f) w.weaken(id, (PartId)k, v);
         }
         uint32_t fresh = out & ~(uint32_t)s.disabled;
+        float torn = 0;
+        for (int k = P_UARM_L; k < PART_COUNT; k++) if (!a->piece[k] && !(s.lost & (1u << k))) torn += isLeg((PartId)k) ? .075f : .055f;
+        s.lost = 0;
+        for (int k = 0; k < PART_COUNT; k++) if (!a->piece[k]) s.lost |= (uint16_t)(1u << k);
+        if (torn > 0) { s.painCd = 0; hurtActor(c, w, id, torn, 1); }
         s.disabled = (uint16_t)out;
         a->disabledParts = (uint16_t)out;
         for (int h = 0; h < 2; h++) if (a->weapon[h] && (out & (1u << (h ? P_HAND_L : P_HAND_R)))) w.drop(id, h);
@@ -225,7 +230,7 @@ void vitalsStep(SimWorld& w, float dt) {
             w.knockdown(id, .4f);
             twitch(c, w, *a, 2.2f, dt * 1.5f);
         }
-        if (brain >= .6f) { die(c, w, id, s.cause == DC_CRUSH || c.inj[a->piece[P_HEAD]].bone >= 1 ? DC_CRUSH : DC_BRAIN); continue; }
+        if (brain >= .6f) { die(c, w, id, s.cause == DC_DECAP ? DC_DECAP : s.cause == DC_CRUSH || c.inj[a->piece[P_HEAD]].bone >= 1 ? DC_CRUSH : DC_BRAIN); continue; }
         if (c.inj[a->piece[P_HEAD]].spine > .6f) doom(.6f, DC_SPINE);
         else if (heart >= .3f) doom(c.rng.range(1.4f, 4.f) * (1.3f - heart * .8f), DC_HEART);
         if (s.isDying && (s.dying -= dt) <= 0) { die(c, w, id, s.cause); if (a->alive) continue; continue; }

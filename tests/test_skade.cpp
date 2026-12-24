@@ -220,7 +220,28 @@ int main(int argc, char** argv) {
         r.live(4);
         int cause = -1; for (auto& e : r.log) if (e.type == EV_DEATH) cause = e.i;
         printf("neck at 15 m/s: splits %d cause %d\n", r.ev[EV_SPLIT], cause);
-        CHECK(cause == DC_DECAP || cause == DC_SPINE || cause == DC_BRAIN, "cause %d", cause);
+        CHECK(cause == DC_DECAP, "cause %d", cause);
+        CHECK(r.w.st.timeScale == 1, "slow motion never ended");
+    }
+    {   // a saw blade creeping through a leg: one growing gash, then off
+        Rig r(1); int n = 0; size_t most = 0;
+        Vector3 at = r.part(P_SHIN_L)->x.pos + Vector3{.2f, 0, 0};
+        for (; n < 200 && !r.ev[EV_SPLIT]; n++) {
+            Vector3 s = at - Vector3{n * .004f, 0, 0}, h{0, 0, .2f}, m{.004f, 0, 0};
+            hurtSlice(r.w, r.v().piece[P_SHIN_L], s - h, s + h, s - m - h, s - m + h, 20, 0); r.collect();
+            if (Piece* p = r.part(P_SHIN_L)) most = std::max(most, p->wounds.size());
+        }
+        CHECK(r.ev[EV_SPLIT] == 1 && most == 1, "saw: %d ticks, %d wounds", n, (int)most);
+    }
+    {   // a blast tears limbs off nearby and only shoves far away
+        Rig r(1); hurtExplosion(r.w, r.v().pos + Vector3{.3f, .3f, .3f}, 4, 900, r.attacker); r.live(.5f);
+        printf("explosion: %d splits, alive %d\n", r.ev[EV_SPLIT], r.v().alive);
+        CHECK(r.ev[EV_SPLIT] >= 1 && r.ev[EV_CRUSH] > 3, "blast");
+    }
+    {   // healing
+        Rig r(1); r.fly(r.part(P_UARM_L)->x.pos, INW, F, .75f, 6); r.live(2);
+        healActor(r.w, r.victim, 1); r.live(.1f);
+        CHECK(r.part(P_UARM_L) && r.part(P_UARM_L)->wounds.empty() && r.v().blood > .99f && r.v().hp > .97f, "hp %.2f", r.v().hp);
     }
     {   // players do not cut each other
         Rig r(1); r.w.st.actor(r.attacker)->player = 0; r.v().player = 1; r.v().team = TEAM_PLAYERS;

@@ -296,21 +296,7 @@ void Swing::strike(const Blow& b) {
 
 void Swing::updateWound(Track& t, const CutSite& s) {
     if (t.cells.empty()) return;
-    float s0 = 1e9f, s1 = -1e9f, d0 = 1e9f, d1 = -1e9f;
-    Vector3 n = normalize(cross(t.edge, t.dir));
-    for (int i : t.cells) {
-        Vector3 q = s.u * (s.u0 + (i % s.nu + .5f) * s.cell) + s.v * (s.v0 + (i / s.nu + .5f) * s.cell);
-        float a = dot(q, t.edge), b = dot(q, t.dir);
-        s0 = std::min(s0, a); s1 = std::max(s1, a); d0 = std::min(d0, b); d1 = std::max(d1, b);
-    }
-    float half = s.cell * .5f;
-    Wound x; x.kind = Wound::GASH;
-    x.dir = t.dir; x.edge = t.edge;
-    x.depth = d1 - d0 + 2 * half; x.halfLen = (s1 - s0) * .5f + half;
-    x.width = std::clamp(.003f + x.depth * .14f, .004f, .02f);
-    Vector3 mid = s.o + t.edge * ((s0 + s1) * .5f) + t.dir * (d1 + half);
-    if (s.sumW > 0) mid += n * dot(s.sumC * (1 / s.sumW) - mid, n);
-    x.tip = mid;
+    Wound x = gashOf(s, &t.cells, t.edge, t.dir);
     putWound(w, t.piece, x, t.hasWound ? &t.wound : nullptr);
     t.wound = x; t.hasWound = true;
 }
