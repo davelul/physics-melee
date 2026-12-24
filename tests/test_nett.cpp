@@ -46,7 +46,7 @@ static void compare(const char* who, GameState& h, GameState& c, float tol) {
         cuts += a.cuts.size();
         if (outside(a.x.pos)) continue;
         float va = a.flesh->volume(), vb = b->flesh ? b->flesh->volume() : 0;
-        worstVol = std::max(worstVol, fabsf(va - vb) / std::max(va, 1e-6f));
+        worstVol = std::max(worstVol, fabsf(va - vb) / std::max(va, 1e-4f));
         worst = std::max(worst, length(a.x.pos - b->x.pos));
         CHECK(fabsf(dot({a.x.rot.x, a.x.rot.y, a.x.rot.z}, {b->x.rot.x, b->x.rot.y, b->x.rot.z}) + a.x.rot.w * b->x.rot.w) > .9999f, "%s rotation of %u, y %f", who, a.id, a.x.pos.y);
     }
@@ -149,7 +149,7 @@ int main() {
     printf("bandwidth to client 1: %.1f KB/s on the wire; ping %.0f ms\n", kbs, cl[0]->ping());
     printf("others: mean error against the host at the shown tick %.1f mm, worst %.0f mm, largest step per frame %.0f mm; own body shown %.0f ms old\n", err / (double)nErr * 1000, errMax * 1000, stepErr * 1000, nOwn ? ownAge / (float)nOwn * 1000 : -1.f);
     CHECK(kbs < 60, "%.1f", kbs);
-    CHECK(err / (double)nErr < .04, "mean error");
+    CHECK(err / (double)nErr < .03 && errMax < 5, "mean %f, worst %f", err / (double)nErr, errMax);
     CHECK(cSplits + 6 >= splits && splits > 5, "%u of %u", cSplits, splits);
     CHECK(!backwards, "time ran backwards %d times", backwards);
     CHECK(joined > 0, "late joiner never got in");

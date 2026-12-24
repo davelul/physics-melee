@@ -849,9 +849,9 @@ static void applyBatch(Replica& r, Batch& b) {
         p.cuts = std::move(cuts); p.dents = std::move(dents); p.wounds = std::move(wounds);
         if (cur) {
             p.meshRev = cur->meshRev; p.woundRev = cur->woundRev + newWounds; p.age = cur->age;
-            if (o.placed) im.place(K_PIECE, p.id, b.tick, p.x, {}, true);
+            if (o.placed && !p.attached) im.place(K_PIECE, p.id, b.tick, p.x, {}, true);
             p.x = cur->x; p.prevX = cur->prevX; p.vel = cur->vel; p.angVel = cur->angVel;
-        } else { p.prevX = p.x; p.woundRev = 1; im.place(K_PIECE, p.id, b.tick, p.x, {}, true); }
+        } else { p.prevX = p.x; p.woundRev = 1; if (!p.attached) im.place(K_PIECE, p.id, b.tick, p.x, {}, true); }   // attached ones move with their actor
         const Actor* a = st.actor(p.actor);
         updateMeshes(r, a ? a->body : BodyDef{}, p, cur);
         if (cur) *cur = std::move(p); else st.pieces.push_back(std::move(p));
