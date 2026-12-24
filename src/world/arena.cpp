@@ -145,10 +145,10 @@ void ArenaMaker::floorHeight(float R, float cell, const std::function<float(floa
     auto P = [&](int i, int j) { float x = i * cell, z = j * cell; return Vector3{x, h(x, z), z}; };
     for (int i = -n; i < n; i++) for (int j = -n; j < n; j++) {
         float cx = (i + .5f) * cell, cz = (j + .5f) * cell; if (hypotf(cx, cz) > R + cell) continue;
-        uint8_t q = (uint8_t)std::clamp(128 * sh(cx, cz), 0.f, 255.f); Vector3 A = P(i, j), B = P(i + 1, j), C = P(i + 1, j + 1), D = P(i, j + 1);
+        const uint8_t q = 128; Vector3 A = P(i, j), B = P(i + 1, j), C = P(i + 1, j + 1), D = P(i, j + 1);
         if ((i + j) & 1) { s.tri(A, D, C, surf, q); s.tri(A, C, B, surf, q); } else { s.tri(A, D, B, surf, q); s.tri(B, D, C, surf, q); }
     }
-    CpuMesh m = s.done(60, false); vis(m);
+    CpuMesh m = s.done(60, false); tintBy(m, [&](const Vtx& q) { return sh(q.p.x, q.p.z); }); vis(m);
     floors.push_back({ArenaCollider::MESH, {}, {}, std::make_shared<CpuMesh>(m)});
 }
 void ArenaMaker::platform(float x0, float x1, float z0, float z1, float y, float ts) {
@@ -208,15 +208,20 @@ void ArenaMaker::gate(Vector3 p, float yaw, float w, float h, bool port) {
 
 // ---- backdrop
 void ArenaMaker::mountains(float R0, float h0, float h1, uint8_t shade, float base, float from, float to) {
-    int n = (int)(54 * (to - from) / (2 * PI)); Soup s; std::vector<Vector3> ridge, foot, mid; float ph = r.range(0, 9);
-    for (int k = 0; k <= n; k++) {
-        float t = from + (to - from) * k / n, e = .5f + .28f * sinf(t * 3 + ph) + .22f * sinf(t * 7 + ph * 2); float h = h0 + (h1 - h0) * saturate(e) * (k & 1 ? r.range(.55f, .8f) : r.range(.85f, 1.1f));
-        float R = R0 * r.range(.97f, 1.1f); ridge.push_back({sinf(t) * R * 1.15f, base + h, cosf(t) * R * 1.15f}); float tm = t + r.range(-.02f, .02f); mid.push_back({sinf(tm) * R * 1.02f, base + h * r.range(.35f, .55f), cosf(tm) * R * 1.02f}); foot.push_back({sinf(t) * R0 * .9f, base, cosf(t) * R0 * .9f});
-    }
-    if (to - from > 6.2f) { ridge[n] = ridge[0]; mid[n] = mid[0]; foot[n] = foot[0]; }
-    for (int k = 0; k < n; k++) {
-        uint8_t a1 = (uint8_t)(shade * (k & 1 ? .7f : 1.12f)), a2 = (uint8_t)(shade * (k & 1 ? .85f : 1.f));
-        s.quad(mid[k + 1], mid[k], ridge[k], ridge[k + 1], SURF_STONE, a1); s.quad(foot[k + 1], foot[k], mid[k], mid[k + 1], SURF_STONE, a2);
+    // overlapping peaks, each a jagged pyramid with a lit and a dark side
+    Soup s; Vector3 L = a->lightDir; float ph = r.range(0, 9);
+    for (int layer = 1; layer >= 0; layer--) {
+        int n = (int)((layer ? 17 : 23) * (to - from) / (2 * PI));
+        for (int k = 0; k < n; k++) {
+            float t = from + (to - from) * (k + r.range(-.3f, .3f)) / n, e = saturate(.45f + .3f * sinf(t * 3 + ph) + .25f * sinf(t * 7 + ph * 2)), h = (h0 + (h1 - h0) * e) * r.range(.75f, 1.15f) * (layer ? 1.25f : .7f), R = R0 * (layer ? 1.25f : 1.f);
+            Vector3 c{sinf(t) * R, base, cosf(t) * R}, top = c + Vector3{r.range(-.1f, .1f) * h, h, r.range(-.1f, .1f) * h}; const int N = 9; Vector3 lo[N], mi[N], hi[N];
+            for (int j = 0; j < N; j++) {
+                float q = 2 * PI * (j + r.range(-.25f, .25f)) / N, w = std::min(h * (j & 1 ? r.range(.7f, .85f) : r.range(.95f, 1.2f)), R - 45); Vector3 d{sinf(q), 0, cosf(q)};
+                lo[j] = c + d * w; mi[j] = lerp(lo[j], top, .42f) + d * (h * (j & 1 ? -.10f : .05f)) + Vector3{0, r.range(-.05f, .05f) * h, 0}; hi[j] = lerp(lo[j], top, .74f) + d * (h * (j & 1 ? -.045f : .03f));
+            }
+            auto put = [&](Vector3 A, Vector3 B, Vector3 C, float k2) { Vector3 f = normalize(cross(B - A, C - A)); s.tri(A, B, C, SURF_STONE, (uint8_t)std::clamp(shade * k2 * (dot(f, L) < -.1f ? 1.25f : .62f), 0.f, 255.f)); };
+            for (int j = 0; j < N; j++) { int q = (j + 1) % N; put(lo[j], lo[q], mi[q], .9f); put(lo[j], mi[q], mi[j], .9f); put(mi[j], mi[q], hi[q], 1); put(mi[j], hi[q], hi[j], 1); put(hi[j], hi[q], top, 1.15f); }
+        }
     }
     vis(s.done(5, false));
 }
@@ -226,7 +231,7 @@ void ArenaMaker::sun(Vector3 dir, float dist, float size, int rays, bool glow, b
     if (!crescent) for (int k = 0; k < N; k++) s.tri(c, P(2 * PI * k / N, size), P(2 * PI * (k + 1) / N, size), glow ? SURF_GLOW : SURF_BONE, 215);
     else for (int k = 0; k < N; k++) { float t0 = PI * k / N - 1.1f, t1 = PI * (k + 1) / N - 1.1f; auto I = [&](float t, int q) { float e = sinf(PI * q / N); return P(t, size * (1 - .62f * e)); }; s.quad(I(t0, k), P(t0, size), P(t1, size), I(t1, k + 1), glow ? SURF_GLOW : SURF_BONE, 215); }
     // engraver's halo: broken rings and tapering rays
-    for (int k = 0; k < rays; k++) { float t = 2 * PI * (k + .5f) / rays, l = k & 1 ? 1.75f : 2.5f, q = .012f; s.tri(P(t - q * 1.4f, size * 1.25f, 1), P(t + q * 1.4f, size * 1.25f, 1), P(t, size * l, 1), SURF_STONE, 25); }
+    for (int k = 0; k < rays; k++) { float t = 2 * PI * (k + .5f) / rays, l = k & 1 ? 1.75f : 2.5f, q = .012f; V3 e0 = P(t - q * 1.4f, size * 1.25f, 1), e1 = P(t + q * 1.4f, size * 1.25f, 1), e2 = P(t, size * l, 1); s.tri(e1, e0, e2, SURF_STONE, 25); }
     vis(s.done(5, false));
 }
 void ArenaMaker::castle(Vector3 p, float yaw, float s) {

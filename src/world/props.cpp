@@ -24,7 +24,7 @@ CpuMesh buildPropMesh(PropType t) {
         case PROP_BARREL: return barrel(false);
         case PROP_EXPLOSIVE: return barrel(true);
         case PROP_SPIKES:   // sits flush; the spikes themselves rise when Prop.x moves up by SPIKE_RISE
-            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { float x = (i - 1.5f) * .36f, z = (j - 1.5f) * .36f; m.append(lathe({{.036f, -.62f}, {.036f, -.12f}, {.05f, -.08f}, {.045f, -.03f}, {0, .0f}}, 6, SURF_METAL, 25, 0, 1, 1, 140), at({x, -.0f, z})); }
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { float x = (i - 1.5f) * .36f, z = (j - 1.5f) * .36f; m.append(lathe({{.03f, -.62f}, {.03f, -.30f}, {.046f, -.26f}, {.03f, -.13f}, {0, .0f}}, 6, SURF_METAL, 25, 0, 1, 1, 140), at({x, -.0f, z})); }
             m.append(box({.7f, .025f, .7f}, .008f, SURF_METAL, 70), at({0, -.62f, 0}));
             return m;
         case PROP_SAW: {   // vertical blade, axle along local Z, half sunk in the floor

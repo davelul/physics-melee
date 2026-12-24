@@ -7,6 +7,13 @@ static float lf(float a, float b, float t) { return a + (b - a) * t; }
 
 // Assembled from crisp parts rather than one displaced sphere: sockets, cheekbones and teeth must survive as ink shapes.
 CpuMesh skull(float size, int det, bool jaw) {
+    if (det < 5) {   // wall filler, ~110 triangles
+        CpuMesh t = moved(ball({.40f, .40f, .47f}, 6, 4, SURF_BONE, 150), at({0, .17f, -.08f})); Soup f; auto q = [](float y, float w, float z) { return Ring{{-w, y, 0}, {w, y, 0}, {w, y, z}, {-w, y, z}}; };
+        f.loft({q(-.42f, .15f, .37f), q(-.08f, .27f, .39f), q(.2f, .28f, .36f)}, SURF_BONE, 145); t.append(f.done(20));
+        for (float s : {-1.f, 1.f}) t.append(ball({.12f, .105f, .07f}, 5, 3, SURF_BONE, 3), at({s * .145f, .035f, .36f}));
+        t.append(extrude({{-.052f, -.15f}, {.052f, -.15f}, {0, .0f}}, .3f, .405f, 0, SURF_BONE, 20, 3)); t.append(box({.13f, .014f, .02f}, 0, SURF_BONE, 5), at({0, -.31f, .365f}));
+        return scaled(moved(t, at({0, .02f, 0})), V3{1, 1, 1} * size);
+    }
     CpuMesh m; bool low = det < 8; int seg = std::max(7, det), rg = std::max(5, det / 2 + 1);
     CpuMesh c = ball({.385f, .40f, .47f}, seg, rg, SURF_BONE, 150);
     for (auto& v : c.v) if (v.p.z < 0) v.p.x *= 1 + .12f * saturate(-v.p.z * 2);

@@ -43,7 +43,7 @@ std::shared_ptr<const ArenaDef> arenaGropa(uint16_t id, uint32_t seed) {
             m.vis(box({w, .3f, .03f}, 0, SURF_WOOD, 62), polar(a, R0 + 1.2f, y + .42f), a);
             if (t == 3) m.vis(beam(polar(a + PI / SEG, R0 + 1.2f, -.5f), polar(a + PI / SEG, R0 + 1.2f, y + 2.f), .16f, .16f));
             bool royal = fabsf(wrapAngle(a)) < .36f; if (royal) continue;
-            for (int q = 0; q < 2; q++) if (r.chance(.62f)) { float b = a + (q - .5f) * .1f + r.range(-.03f, .03f); m.vis(folk[r.i(14)], polar(b, R0 + .45f, y + .03f), b + PI + r.range(-.3f, .3f)); }
+            for (int q = 0; q < 3; q++) if (r.chance(.66f)) { float b = a + (q - 1) * .072f + r.range(-.02f, .02f); m.vis(folk[r.i(14)], polar(b, R0 + .45f, y + .03f), b + PI + r.range(-.3f, .3f)); }
         }
     }
     // rail, pennants and ropes on the rim
@@ -107,7 +107,7 @@ std::shared_ptr<const ArenaDef> arenaSlaktehuset(uint16_t id, uint32_t seed) {
     const float TR[6] = {-11, -6.6f, -2.2f, 2.2f, 6.6f, 11};
     for (float x : TR) { m.vis(beam({x, H + .05f, -Z - .3f}, {x, H + .05f, Z + .3f}, .26f, .32f)); for (float s : {-1.f, 1.f}) { m.vis(beam({x, H + .1f, s * (Z + .3f)}, {x, H + 4.4f, 0}, .2f, .24f)); m.vis(beam({x, H + .2f, s * 3.2f}, {x, H + 2.9f, s * 3.4f}, .16f, .16f)); } m.vis(beam({x, H + .1f, 0}, {x, H + 4.4f, 0}, .2f, .2f)); }
     for (int k = 0; k < 7; k++) for (float s : {-1.f, 1.f}) { float u = k / 6.f; m.vis(beam({-X - .4f, H + 4.4f - u * 4.3f, s * u * (Z + .3f)}, {X + .4f, H + 4.4f - u * 4.3f, s * u * (Z + .3f)}, .12f, .12f)); if (k > 3) { int n = 8; for (int q = 0; q < n; q++) { float x0 = lf(-X - .4f, X + .4f, (q + .5f) / n); if (r.chance(.75f)) m.vis(box({(X + .4f) / n - .02f, .025f, .82f}, 0, SURF_WOOD, 60), {V3{x0, H + 4.5f - (u - .083f) * 4.3f, s * (u - .083f) * (Z + .3f)}, quatAxis({1, 0, 0}, s * .386f)}); } } }
-    for (float z : {-6.4f, 6.4f}) { m.vis(beam({-X, H - .35f, z}, {X, H - .35f, z}, .09f, .16f, SURF_METAL)); for (float x : TR) m.vis(beam({x, H - .3f, z}, {x, H, z}, .07f, .07f, SURF_METAL)); }
+    for (float z : {-5.2f, 5.2f}) { m.vis(beam({-X, H - .35f, z}, {X, H - .35f, z}, .09f, .16f, SURF_METAL)); for (float x : TR) m.vis(beam({x, H - .3f, z}, {x, H, z}, .07f, .07f, SURF_METAL)); }
     // the giant bone saw nobody asked about and the window light
     m.mountains(95, 6, 18, 110); m.ground(X + 3, 95, -.6f, SURF_CLOTH, 118); m.sun({-.42f, .72f, -.36f}, 150, 9, 20, false); m.spruces(36, 26, 60, 8, 15, -.6f);
 
@@ -116,7 +116,7 @@ std::shared_ptr<const ArenaDef> arenaSlaktehuset(uint16_t id, uint32_t seed) {
     m.block(0, 0, 2.4f);
     // hanging halves in rows, thick enough to hide behind
     std::vector<CpuMesh> meat; for (int k = 0; k < 4; k++) meat.push_back(carcass(r.range(1.75f, 2.1f), r.next()));
-    int hung = 0; for (float z : {-6.4f, 6.4f}) for (int k = 0; k < 9; k++) {
+    int hung = 0; for (float z : {-5.2f, 5.2f}) for (int k = 0; k < 9; k++) {
         float x = -10.4f + k * 2.6f + r.range(-.3f, .3f); bool free = true; for (auto& t : m.taken) if (hypotf(t.x - x, t.z - z) < t.r + .75f) free = false; if (!free) continue;
         if (r.chance(.25f)) { m.vis(chain({x, H - .4f, z}, {x, r.range(2.2f, 2.8f), z}, .15f, .013f)); continue; }
         const CpuMesh& c = meat[hung++ % 4]; Vector3 lo, hi; c.bounds(lo, hi); float y = .42f - lo.y, yaw = r.range(-.5f, .5f) + (z > 0 ? PI : 0); m.vis(chain({x, H - .4f, z}, {x, y + .12f, z}, .15f, .013f)); m.vis(c, {x, y, z}, yaw);
