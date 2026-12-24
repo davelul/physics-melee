@@ -143,7 +143,7 @@ void DI::syncWeapons(int s, float dt) {
             if (e->durability > 0) continue;
             w->emit({EV_WEAPON_BREAK, weaponDef(e->def).mat, 0, e->id, 0, e->x.pos, {}, {}, 1});
             w->removeWeapon(e->id);
-        }
+        } else if (e) x.lost.push_back({e->id, k});
         p.weapons[k] = 0; x.held[h] = 0; x.heldSlot[h] = -1; x.equipCd = .4f;
         a = st().actor(p.actor);
         if (k == p.activeSlot) for (int j = 0; j < 3; j++) if (p.weapons[j] && weaponDef(p.weapons[j]).cls != WC_SHIELD) { p.activeSlot = (uint8_t)j; break; }
@@ -299,7 +299,7 @@ void DI::buttons(int s, float) {
         uint32_t best = 0; float d = 1.8f; bool limb = false; uint16_t def = 0;
         for (auto& e : st().weapons) if (!e.holder && e.durability > 0) { float l = length(e.x.pos - me->pos); if (l < d) { d = l; best = e.id; limb = false; def = e.def; } }
         d = std::min(d, 1.4f);
-        for (auto& q : st().pieces) if (!q.attached && (q.part == P_LARM_L || q.part == P_LARM_R || q.part == P_SHIN_L || q.part == P_SHIN_R)) {
+        if (!best) for (auto& q : st().pieces) if (!q.attached && (q.part == P_LARM_L || q.part == P_LARM_R || q.part == P_SHIN_L || q.part == P_SHIN_R)) {
             float l = length(q.x.pos - me->pos);
             if (l < d) { d = l; best = q.id; limb = true; def = q.part == P_LARM_L || q.part == P_LARM_R ? WID_ARM : WID_LEG; }
         }
@@ -430,16 +430,33 @@ Vector3 DI::gatePos(int g) {
 static const char* const FIRST[] = {"Rød-Geir", "Svarte-Per", "Olav", "Gunnar", "Tjukk-Jon", "Halte-Lars", "Stygge-Knut", "Ragnhild", "Sigurd", "Gyda", "Torkel", "Brage"};
 static const char* const TITLE[AF_COUNT] = {"", " den Rasende", " Jernskinn", " Kruttbuk", " Blodmunn", " Rappfot"};
 
+// Every kind has a handful of individuals per run, so meshes come from the cache here and on the clients.
+constexpr int VARIANTS = 4;
+BodyDef DI::enemyBody(ActorKind kind, int v) {
+    const EnemyDef& e = enemyDef(kind);
+    if (kind >= AK_BOSS_BUTCHER) v = 0;
+    Rng r(seed * 31ull + kind * 97ull + v);
+    BodyDef b{kind, r.next(), e.height, e.bulk, (uint8_t)r.i(8)};
+    if (kind < AK_BOSS_BUTCHER) { b.height *= r.range(.94f, 1.06f); b.bulk *= r.range(.9f, 1.12f); }
+    return b;
+}
+void DI::prewarm() {
+    const int kinds = AK_COUNT - AK_PEASANT, total = kinds * VARIANTS * PART_COUNT;
+    if (warmed >= total) return;
+    int part = warmed % PART_COUNT, body = warmed / PART_COUNT, kind = AK_PEASANT + body % kinds, v = body / kinds;
+    warmed++;
+    if (kind < AK_BOSS_BUTCHER || v == 0) buildFlesh(enemyBody((ActorKind)kind, v), (PartId)part);
+}
+
 uint16_t DI::spawnEnemy(ActorKind kind, bool elite, Vector3 pos) {
     const EnemyDef& e = enemyDef(kind);
     const int wave = run().wave, n = std::max(1, playerCount()), loop = wave > 0 ? (wave - 1) / 15 : 0;
     const bool boss = kind >= AK_BOSS_BUTCHER;
     EnemyX x;
     x.boss = boss; x.elite = elite; x.speed = e.moveSpeed; x.force = e.strength; x.gold = e.gold;
-    BodyDef b{kind, rng.next(), e.height, e.bulk, (uint8_t)rng.i(8)};
-    if (!boss) { b.height *= rng.range(.94f, 1.06f); b.bulk *= rng.range(.9f, 1.12f); }
+    BodyDef b = enemyBody(kind, rng.i(VARIANTS));
     if (elite) { b.height *= 1.08f; b.bulk *= 1.12f; x.affix = (Affix)(1 + rng.i(AF_COUNT - 1)); }
-    float dmg = std::min(1.7f, .72f + .032f * wave) + .15f * loop, armorMul = 1 + .15f * loop;
+    float dmg = std::min(1.35f, .46f + .045f * wave) + .15f * loop, armorMul = 1 + .15f * loop;
     if (!boss) switch (mod) {
         case MOD_GIANTS: b.height *= 1.22f; b.bulk *= 1.25f; x.force *= 1.5f; x.speed *= .9f; break;
         case MOD_DWARFS: b.height *= .72f; b.bulk *= .85f; x.force *= .9f; x.speed *= 1.3f; break;
@@ -563,7 +580,6 @@ void DI::enemyDied(uint16_t id, EnemyX& x) {
         if (p.combo >= 3) crowd(std::min(1.f, .2f + .06f * p.combo));
         Profile& pf = profile();
         pf.kills++; pf.bossKills += x.boss; pf.bestCombo = std::max(pf.bestCombo, p.combo); pf.dirty = true;
-        waveKills++;
     }
     if (x.affix == AF_BURSTING) { explode(core, x.elite ? 3.2f : 2.4f, x.elite ? .5f : .3f, -1); }
     if (x.boss) { slowmo(.2f, .8f); crowd(1); }

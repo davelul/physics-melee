@@ -6,18 +6,18 @@
 namespace {
 constexpr ModifierDef MODS[MOD_COUNT] = {
     {"", "", 0, 1},
-    {"BLODMÅNE", "alle sår blør dobbelt. Dine også.", 3, 1.f},
-    {"STORMLØP", "de kommer løpende, og de kommer samtidig.", 3, 1.05f},
-    {"BUESKYTTERNES KVELD", "noen har delt ut piler til feil folk.", 4, 1.f},
-    {"RUSTNINGSPRØVE", "alle har vært hos smeden. Gullet også.", 6, .95f},
-    {"BONDEOPPRØR", "hele bygda, med redskap.", 4, 1.15f},
-    {"RISENES NATT", "færre, men fryktelig mye større.", 7, .9f},
-    {"UNDER BORDET", "de er små, raske og sikter lavt.", 5, 1.f},
-    {"KJØKKENKRIG", "noen brøt seg inn på feil lager.", 3, 1.1f},
-    {"MESTERNES DUELL", "få motstandere. Ingen av dem er nybegynnere.", 6, .9f},
-    {"KRUTTRØYK", "de har svelget krutt. Stå ikke for nær når de dør.", 5, 1.f},
-    {"GULLFEBER", "lommene deres klirrer.", 4, 1.1f},
-    {"FIMBULVINTER", "alt fryser litt, og de fryser mest.", 7, 1.15f},
+    {"BLODMÅNE", "Alle sår blør dobbelt. Dine også.", 3, 1.f},
+    {"STORMLØP", "De kommer løpende, og de kommer samtidig.", 3, 1.05f},
+    {"BUESKYTTERNES KVELD", "Noen har delt ut piler til feil folk.", 4, 1.f},
+    {"RUSTNINGSPRØVE", "Alle har vært hos smeden. Gullet også.", 6, .95f},
+    {"BONDEOPPRØR", "Hele bygda, med redskap.", 4, 1.15f},
+    {"RISENES NATT", "Færre, men fryktelig mye større.", 7, .9f},
+    {"UNDER BORDET", "De er små, raske og sikter lavt.", 5, 1.f},
+    {"KJØKKENKRIG", "Noen brøt seg inn på feil lager.", 3, 1.1f},
+    {"MESTERNES DUELL", "Få motstandere. Ingen av dem er nybegynnere.", 6, .9f},
+    {"KRUTTRØYK", "De har svelget krutt. Stå ikke for nær når de dør.", 5, 1.f},
+    {"GULLFEBER", "Lommene deres klirrer.", 4, 1.1f},
+    {"FIMBULVINTER", "Alt fryser litt, og de fryser mest.", 7, 1.15f},
 };
 struct Spawnable { ActorKind k; int minWave; float weight; };
 constexpr Spawnable POOL[] = {
@@ -114,7 +114,7 @@ void Director::Impl::crowd(float mag) {
 // ------------------------------------------------------------------------------- phases
 void Director::Impl::toLobby(uint32_t newSeed) {
     RunState old = run();
-    seed = newSeed;
+    seed = newSeed; warmed = 0;
     run() = RunState{};
     run().seed = seed;
     queue.clear(); ex.clear(); fuses.clear(); missiles.clear(); pickupAge.clear();
@@ -139,7 +139,7 @@ void Director::Impl::startWave() {
     int act = (r.wave - 1) / WAVES_PER_ACT + 1, loop = (r.wave - 1) / LAST_WAVE;
     bool boss = r.wave % WAVES_PER_ACT == 0, newAct = act != r.act || r.wave == 1;
     r.act = act; r.phase = RP_FIGHT; r.phaseTime = 0; r.bossActor = 0;
-    waveKills = 0; calm = 0; clearT = -1; overT = -1; gate = rng.i(97);
+    calm = 0; clearT = -1; overT = -1; gate = rng.i(97); pack = 0;
 
     uint16_t arena = (uint16_t)((act - 1) % std::max(1, arenaCount()));
     if (arena != r.arena) {     // everything in the old arena is gone, players step through the gate as they are
@@ -159,7 +159,7 @@ void Director::Impl::startWave() {
         auto& p = slot(s); auto& x = px[s];
         if (!p.connected) continue;
         p.ready = false; p.offers.clear(); p.rerollCost = 0;
-        x.hits = 0; x.bellT = 18; x.die = relic(s, RL_DEVIL_DIE) ? 1 + rng.i(3) : 0;
+        x.hits = 0; x.lost.clear(); x.bellT = 18; x.die = relic(s, RL_DEVIL_DIE) ? 1 + rng.i(3) : 0;
         if (hasRanged(s)) p.arrows += 10 * relic(s, RL_QUIVER);
     }
 
@@ -175,7 +175,7 @@ void Director::Impl::startWave() {
 
     int greed = 0;
     for (int s = 0; s < MAX_PLAYERS; s++) greed += relic(s, RL_BAD_BARGAIN);
-    float budget = (3.5f + 1.7f * r.wave + .07f * r.wave * r.wave) * (1 + .65f * (n - 1)) * (1 + .3f * loop) * (1 + .3f * greed) * MODS[mod].budget;
+    float budget = (2.8f + 1.5f * r.wave + .07f * r.wave * r.wave) * (1 + .6f * (n - 1)) * (1 + .3f * loop) * (1 + .3f * greed) * MODS[mod].budget;
     queue.clear();
     if (boss) {
         budget *= .4f;
@@ -226,21 +226,19 @@ void Director::Impl::fight(float dt) {
 
     int cap = std::min({3 + r.wave / 2 + 2 * (n - 1), 10, 14 - n}) + (mod == MOD_DWARFS || mod == MOD_PEASANTS ? 1 : 0);
     if ((spawnT -= dt) <= 0 && !queue.empty() && alive < cap) {
-        int pack = mod == MOD_STORM ? 5 : 1 + rng.i(r.wave < 4 ? 2 : 3);
-        gate++;
-        for (int k = 0; k < pack && !queue.empty() && alive < cap; k++, alive++) {
-            auto [kind, elite] = queue.front();
-            queue.erase(queue.begin());
-            uint16_t id = spawnEnemy(kind, elite, gatePos(gate));
-            EnemyX& x = ex[id];
-            if (x.boss) {
-                if (!r.bossActor) r.bossActor = id;
-                w->emit({EV_BOSS_INTRO, M_NONE, (int16_t)kind, id, 0, st().actor(id)->pos, {}, {}, 1});
-                banner(BOSS_LINES[kind - AK_BOSS_BUTCHER], 5.5f);
-                k = pack;           // bosses enter alone
-            }
+        if (pack <= 0) { pack = mod == MOD_STORM ? 5 : 1 + rng.i(r.wave < 4 ? 2 : 3); gate++; }
+        auto [kind, elite] = queue.front();
+        queue.erase(queue.begin());
+        uint16_t id = spawnEnemy(kind, elite, gatePos(gate));
+        alive++; pack--;
+        if (ex[id].boss) {
+            if (!r.bossActor) r.bossActor = id;
+            w->emit({EV_BOSS_INTRO, M_NONE, (int16_t)kind, id, 0, st().actor(id)->pos, {}, {}, 1});
+            banner(BOSS_LINES[kind - AK_BOSS_BUTCHER], 5.5f);
+            pack = 0;           // bosses enter alone
         }
-        spawnT = mod == MOD_STORM ? rng.range(4, 6) : rng.range(1.6f, 4.2f) / (1 + .1f * (n - 1));
+        // a new body costs some milliseconds: never two in the same frame
+        spawnT = pack > 0 ? .16f : mod == MOD_STORM ? rng.range(4, 6) : rng.range(1.6f, 4.2f) / (1 + .1f * (n - 1));
     }
     if (alive == 0 && !queue.empty()) spawnT = std::min(spawnT, .8f);
     // The last ones standing around with no arms bleed out so the wave can end.
@@ -311,6 +309,14 @@ void Director::Impl::enterReward() {
             rebuildPlayer(s, saturate((x.life == Life::DOWN ? .6f : a->blood) + mend), regrow);
         }
         x.life = Life::UP;
+        for (auto& [id, k] : x.lost) if (auto* e = st().weapon(id); e && !e->holder && !p.weapons[k]) {      // he finds what he dropped
+            p.weapons[k] = e->def; x.lo.dur[k] = e->durability; x.lo.bloody[k] = e->bloody;
+            w->removeWeapon(id);
+        }
+        x.lost.clear();
+        bool armed = false;
+        for (auto d : p.weapons) armed |= d && weaponDef(d).cls != WC_SHIELD;
+        if (!armed) placeWeapon(s, p.startWeapon, .7f, .5f);
         p.offers.clear();
         if (boss) {
             for (int k = 0; k < 3; k++) for (int t = 0; t < 8; t++) {
@@ -540,6 +546,7 @@ void Director::Impl::tick(float dt) {
         syncWeapons(s, dt);
         relicTick(s, dt);
     }
+    if (r.phase != RP_FIGHT) prewarm();
     projectiles();
     enemyTick(dt);
     pickups(dt);
@@ -553,11 +560,13 @@ void Director::Impl::tick(float dt) {
                 if (!slot(s).connected || have || (dummyT[s] -= dt) > 0) continue;
                 dummyT[s] = 2.5f;
                 Vector3 p = sp[s % sp.size()], in = normalize(Vector3{-p.x, 0, -p.z}, {0, 0, 1});
-                uint16_t id = spawnEnemy(AK_PEASANT, false, p + in * 3.2f);
+                static constexpr ActorKind MODELS[] = {AK_PEASANT, AK_SWORDSMAN, AK_PEASANT, AK_KNIGHT};     // something to try the armour on
+                uint16_t id = spawnEnemy(MODELS[dummies++ % 4], false, p + in * 3.2f);
                 EnemyX& x = ex[id];
                 x.dummy = true; x.gold = s; x.speed = 0; x.force = 0;
                 Actor* a = st().actor(id);
                 a->yaw = atan2f(-in.x, -in.z);
+                w->actorSim(id)->damageMul = .02f;
                 copyText(a->name, sizeof a->name, "Øvingsdukke");
                 for (int h = 0; h < 2; h++) if (a->weapon[h]) w->removeWeapon(a->weapon[h]);
             }

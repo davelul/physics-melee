@@ -22,6 +22,7 @@ struct PlayerX {
     uint32_t held[2]{};                 // weapon entities this director put in the hands
     int8_t heldSlot[2]{-1, -1};
     float equipCd = 0;
+    std::vector<std::pair<uint32_t, int>> lost;       // knocked out of the hand this wave: entity, slot
     uint16_t prevButtons = 0;
     float downT = 0, reviveT = 0, respawnT = 0; bool diedLying = false;
     int rerolls = 0; bool freebie = false;
@@ -73,10 +74,11 @@ struct Director::Impl {
     std::vector<std::pair<ActorKind, bool>> queue;   // still to come: kind, elite
     Modifier mod = MOD_NONE, lastMod = MOD_NONE;
     float spawnT = 0, clearT = -1, overT = -1, calm = 0, tidyT = 0, bannerT = 0, slowT = 0, slowScale = 1, crowdCd = 0;
-    int gate = 0, waveKills = 0;
+    int gate = 0, pack = 0, warmed = 0;
     uint32_t nextPickup = 1;
     std::map<uint32_t, float> pickupAge;
     float dummyT[MAX_PLAYERS]{};
+    int dummies = 0;
 
     explicit Impl(uint32_t s) : rng(s), seed(s) {}
     GameState& st() { return w->st; }
@@ -127,6 +129,8 @@ struct Director::Impl {
     int setCount(int s, int set);
     int relic(int s, RelicId id);
     bool hasRanged(int s);
+    BodyDef enemyBody(ActorKind k, int variant);
+    void prewarm();                      // builds the enemies' meshes one part at a time while nobody is fighting
     uint16_t spawnEnemy(ActorKind k, bool elite, Vector3 pos);
     Vector3 gatePos(int g);
     void enemyTick(float dt);
