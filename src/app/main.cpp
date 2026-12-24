@@ -268,7 +268,7 @@ bool App::frame() {
     }
     bool active = s && !ui->wantsMouse();
 #ifdef __EMSCRIPTEN__
-    web::resize(); web::wantMouse(active && !opt.bot);
+    web::resize(); web::pollClicks(); web::wantMouse(active && !opt.bot);
     if (full && !web::isFullscreen()) full = set.fullscreen = false;       // Esc or F11
     const bool has = web::hasMouse();
     if (held && !has && active) ui->openPause();        // Esc in a browser lets the mouse go and tells the game nothing

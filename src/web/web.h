@@ -10,6 +10,8 @@ bool resize();                                      // fits the canvas to the pa
 void wantMouse(bool on);
 bool hasMouse();
 Vector2 mouseDelta();                               // everything since the last call, without the system's acceleration if possible
+void pollClicks();                                  // once per frame
+bool clicked();                                     // left button went down since the last frame, even if it is up again already
 void store(const std::string& file);                // copy a file that was just written to localStorage
 void setPlaying(bool on);                           // ask before the tab is closed
 void setFullscreen(bool on);

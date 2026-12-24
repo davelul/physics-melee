@@ -14,7 +14,7 @@ Module['RSSide'] = (function () {
   function hint() { const h = document.getElementById('grip'); if (h) h.hidden = !want || locked() || document.hidden; }
   const key = (f) => 'roedsnitt:' + f.replace(/^.*\//, '');
   const side = {
-    playing: false, start: ['', '', ''],
+    playing: false, clicks: 0, start: ['', '', ''],
     init() {
       addEventListener('mousemove', (e) => { if (locked()) { dx += e.movementX; dy += e.movementY; } });
       for (const t of ['mousedown', 'mouseup', 'keyup']) addEventListener(t, (e) => { if (e.code !== 'Escape') grab(); });
@@ -26,6 +26,7 @@ Module['RSSide'] = (function () {
       }, true);
       addEventListener('paste', (e) => { if (!(e.target instanceof HTMLInputElement)) side.start[2] = e.clipboardData.getData('text').trim().replace(/^.*#rom=/, '').slice(0, 60); });
       addEventListener('contextmenu', (e) => e.preventDefault());
+      canvas().addEventListener('mousedown', (e) => { if (e.button === 0) side.clicks++; });
       canvas().addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
       addEventListener('beforeunload', (e) => { if (side.playing) { e.preventDefault(); e.returnValue = ''; } });
       addEventListener('pagehide', () => Module['_rs_leave']());

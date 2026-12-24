@@ -1,6 +1,9 @@
 #include <cctype>
 #include <cstring>
 #include "ui/ui_impl.h"
+#ifdef __EMSCRIPTEN__
+#include "web/web.h"
+#endif
 using namespace ui;
 
 void Ui::Impl::setupPane(Pane& p, Rectangle r, bool mouse, int pad, bool keys) {
@@ -13,6 +16,9 @@ void Ui::Impl::setupPane(Pane& p, Rectangle r, bool mouse, int pad, bool keys) {
     if (mouse) {
         V2 q = GetMousePosition(); p.m = {(q.x - r.x) / S, (q.y - r.y) / S};
         p.click = IsMouseButtonPressed(0); p.held = IsMouseButtonDown(0); p.wheel = GetMouseWheelMove();
+#ifdef __EMSCRIPTEN__
+        p.click |= web::clicked();                              // a quick tap can start and end between two frames
+#endif
         p.moved = Vector2Distance(q, lastMouse) > .5f || p.click;
     }
     if (keys) {
