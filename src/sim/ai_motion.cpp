@@ -303,7 +303,7 @@ bool solveBallistic(Vector3 from, Vector3 target, Vector3 tv, float speed, float
 
 // ------------------------------------------------------------------------------- playback
 void Swinger::start(const SwingReq& r) {
-    req = r; t = 0; solveT = 0; best = gap = 9; viaTop = false; phase = WINDUP;
+    req = r; t = 0; solveT = 0; best = gap = 9; via = false; fresh = true; phase = WINDUP;
 }
 void Swinger::solve(const GameState& st, const Actor& me, const Actor* target, float lead, const Intent& in) {
     int hand = std::max(0, strikingHand(st, me));
@@ -320,7 +320,7 @@ void Swinger::solve(const GameState& st, const Actor& me, const Actor* target, f
     switch (req.kind) {
         case SW_RIGHT_LEFT: d = {-1, -.08f}; break;  case SW_LEFT_RIGHT: d = {1, -.08f}; break;
         case SW_DOWN_LEFT: d = {-.75f, -.75f}; break; case SW_DOWN_RIGHT: d = {.75f, -.75f}; break;
-        case SW_RISE_LEFT: d = {-.7f, .8f}; break;   case SW_RISE_RIGHT: d = {.7f, .8f}; break;
+        case SW_RISE_LEFT: d = {-.85f, .5f}; break;  case SW_RISE_RIGHT: d = {.85f, .5f}; break;
         case SW_OVERHEAD: d = {0, -1}; break;        default: break;
     }
     if (req.kind == SW_THRUST) {
@@ -330,6 +330,7 @@ void Swinger::solve(const GameState& st, const Actor& me, const Actor* target, f
     if (req.kind == SW_SPIN) { from = through = to = clampBox({1, T.y + bias.y}); return; }
     Vector2 n{-d.y, d.x};
     T = T + n * (bias.x * n.x + bias.y * n.y);
+    if (d.y > .2f) T.y -= .2f;    // the real blade lifts ahead of its sideways travel
     T = clampBox(T);
     auto run = [&](Vector2 v) {   // how far along v until the box ends
         float m = 2;
@@ -340,6 +341,7 @@ void Swinger::solve(const GameState& st, const Actor& me, const Actor* target, f
     Vector2 back{-d.x, -d.y};
     if (phase == WINDUP) from = clampBox(T + back * run(back));
     through = T; to = clampBox(T + d * run(d));
+    if (d.y > .2f) to.y = std::min(to.y, T.y + .4f);   // the arm lifts faster than it crosses: do not climb over the target
 }
 void Swinger::observe(const GameState& st, const Actor& me, const Actor* target) {
     if (!target) return;
@@ -370,15 +372,19 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
         case IDLE: blade = toward(blade, guard, 4.5f * dt); break;
         case WINDUP: {
             if (solveT <= 0) { solve(st, me, target, std::max(0.f, req.windup - t) + req.strike * .6f, in); solveT = .12f; }
+            if (fresh) {       // crossing over in front of a close target would snag on it: go under or over
+                fresh = false;
+                if (target && req.kind <= SW_RISE_RIGHT && blade.x - from.x > .7f) via = true, viaAt = {blade.x * .5f, from.y < -.3f ? -1.f : 1.f};
+            }
             Vector2 w = from;
-            if (viaTop) { w = {0, 1}; if (Vector2Distance(blade, w) < .25f) viaTop = false; }
+            if (via) { w = viaAt; if (Vector2Distance(blade, w) < .25f) via = false; }
             blade = toward(blade, w, 8 * dt / mass);
             if (req.kind == SW_BASH) in.buttons |= B_BLOCK;
             bool there = Vector2Distance(blade, from) < .05f && aligned(from, .5f);
             if (t < req.windup || (!there && t < req.windup * 1.5f)) break;
             if (req.feint) {   // sell it, then come from the other side over the head
                 req.feint = false; req.kind = mirrored(req.kind); req.windup = std::max(.24f, req.windup * .6f);
-                t = 0; solveT = 0; viaTop = true; break;
+                t = 0; solveT = 0; via = true; viaAt = {0, 1}; break;
             }
             solve(st, me, target, req.strike * .7f, in);
             from = blade; phase = STRIKE; t = 0; best = gap = 9; strikes++;

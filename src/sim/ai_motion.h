@@ -97,5 +97,6 @@ private:
     Vector2 from{}, through{}, to{}, bias{};
     float solveT = 0, best = 9, gap = 9;
     Vector3 bestErr{};
-    bool viaTop = false;
+    bool via = false, fresh = false;
+    Vector2 viaAt{};
 };
