@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <thread>
 #include "audio/synth.cpp"
@@ -17,6 +18,7 @@ static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d %s  ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static std::string outDir;
 using Clock = std::chrono::steady_clock;
+static double cpuMs() { return std::clock() * 1000.0 / CLOCKS_PER_SEC; }      // not disturbed by a busy machine
 static double ms(Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); }
 
 static void wav(const std::string& name, const std::vector<float>& d, int ch, int sr) {
@@ -64,7 +66,7 @@ static void score(const Bank& bank) {
     for (int mood = 0; mood < MU_COUNT; mood++) for (int seed = 1; seed <= 3; seed++) for (float I : {.1f, .85f}) {
         *m = Score{}; m->init(&bank, seed * 77); m->set(mood, I); Roll roll; m->traceCtx = &roll; m->trace = [](void* c, const Score::Note& n) { ((Roll*)c)->n.push_back(n); };
         const float len = seed == 1 && I > .5f ? outDir.empty() ? 20.f : 45.f : 16.f; std::vector<float> o; o.reserve((size_t)(len * SR * 2)); float L[Score::BLOCK], R[Score::BLOCK], S[Score::BLOCK];
-        auto t = Clock::now(); for (int k = 0; k < len * SR / Score::BLOCK; k++) { m->block(L, R, S); for (int i = 0; i < Score::BLOCK; i++) { o.push_back(L[i]); o.push_back(R[i]); } } cpu += ms(t); secs += len;
+        double t = cpuMs(); for (int k = 0; k < len * SR / Score::BLOCK; k++) { m->block(L, R, S); for (int i = 0; i < Score::BLOCK; i++) { o.push_back(L[i]); o.push_back(R[i]); } } cpu += cpuMs() - t; secs += len;
         Stat s = stat(o.data(), o.size()); if (seed == 1 && I > .5f) wav(std::string("musikk_") + N[mood], o, 2, SR);
         CHECK(s.ok, "%s", N[mood]); CHECK(s.peak < 1.8f, "%s peak %.2f", N[mood], s.peak); CHECK(s.rms > -29 && s.rms < -13, "%s seed %d rms %.1f", N[mood], seed, s.rms); CHECK(std::fabs(s.dc) < .004f, "%s dc %.4f", N[mood], s.dc);
         // Theory: one scale of seven notes, singable lines, melody consonant with the bass on long notes.
@@ -95,10 +97,10 @@ static float scene(Mixer& mx, Soundscape& sc, GameState& st, const std::vector<V
 }
 
 static void events(Mixer& mx) {
-    auto t = Clock::now();
+    double t = cpuMs();
     { std::thread a([&] { mx.bank.work(); }), b([&] { mx.bank.work(); }), c([&] { mx.bank.work(); }); a.join(); b.join(); c.join(); }
-    double wall = ms(t); CHECK(mx.bank.complete(), "bank"); size_t bytes = 0; for (auto& a : mx.bank.s) for (auto& x : a) bytes += x.d.size() * 2; printf("bank: %d sounds, %.0f ms, %.1f MB\n", Bank::jobs(), wall, bytes / 1e6);
-    CHECK(wall < 6000, "start-up %.0f ms", wall);
+    double cost = cpuMs() - t; CHECK(mx.bank.complete(), "bank"); size_t bytes = 0; for (auto& a : mx.bank.s) for (auto& x : a) bytes += x.d.size() * 2; printf("bank: %d sounds, %.0f ms of CPU, %.1f MB\n", Bank::jobs(), cost, bytes / 1e6);
+    CHECK(cost < 4000, "start-up %.0f ms", cost);
     score(mx.bank);
 
     Soundscape sc(mx, 9); GameState st; st.run.phase = RP_FIGHT; st.run.enemiesLeft = 3; std::vector<Vector3> ears{{0, 2, -3}};
