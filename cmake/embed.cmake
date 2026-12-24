@@ -1,0 +1,12 @@
+# Embeds text files as C++ string constants: rs_shaders::<name_with_underscores>
+file(WRITE ${OUT}.tmp "#pragma once\nnamespace rs_shaders {\n")
+string(REPLACE "|" ";" FILES "${FILES}")
+foreach(f ${FILES})
+  get_filename_component(n ${f} NAME)
+  string(MAKE_C_IDENTIFIER ${n} id)
+  file(READ ${f} txt HEX)
+  string(REGEX REPLACE "(..)" "0x\\1," txt "${txt}")
+  file(APPEND ${OUT}.tmp "inline const unsigned char ${id}_bytes[] = {${txt}0};\ninline const char* const ${id} = (const char*)${id}_bytes;\n")
+endforeach()
+file(APPEND ${OUT}.tmp "}\n")
+configure_file(${OUT}.tmp ${OUT} COPYONLY)
