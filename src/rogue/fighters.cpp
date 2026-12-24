@@ -187,6 +187,7 @@ void DI::dropSlot(int s, int k, bool toss) {
     for (int h = 0; h < 2; h++) if (x.heldSlot[h] == k) {
         id = x.held[h]; x.held[h] = 0; x.heldSlot[h] = -1;
         w->drop(p.actor, h);
+        if (!st().weapon(id)) { p.weapons[k] = 0; x.lo.dur[k] = 1; x.lo.bloody[k] = 0; return; }   // thrown or broken this very tick
     }
     if (!id && a) {
         id = w->spawnWeapon(p.weapons[k], {a->pos + Vector3{0, 1, 0} + yawForward(a->yaw) * .5f, {0, 0, 0, 1}});
