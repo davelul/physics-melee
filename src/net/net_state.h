@@ -4,6 +4,8 @@
 // STATE  reliable, ordered: a batch of structural changes and one-shot events that belong to one host tick.
 // SNAP   unreliable, 30 Hz (60 Hz for the receiver's own fighter): quantised transforms. A record is left out when the
 //        client has acknowledged the very same bytes, so everything at rest costs nothing.
+// STATE batches are numbered; on a lossy line each is repeated once, unreliably, one frame later (NetServer). A lost one
+// would otherwise hold up every cut for the 0.3 s it takes ENet to notice.
 // FX     unreliable cosmetic events.
 //
 // To replicate a new field: add one line to the struct's io() function in net_state.cpp. Host and client both use it, and
@@ -49,12 +51,13 @@ public:
     // Per client: what was sent and acknowledged in snapshots.
     struct Peer {
         struct Ent { uint32_t hash = 0, soft = 0; uint16_t since = 0;   // since: first packet with these bytes
-                     bool confirmed = false, sent = false; double at = -1e9; float prio = 0; uint32_t gen = 0; };
+                     bool confirmed = false, sent = false, rested = false; std::array<int32_t, 6> q{}; double at = -1e9; float prio = 0; uint32_t gen = 0; };
         std::unordered_map<uint64_t, Ent> ents;
         struct Sent { uint16_t seq = 0; bool open = false; std::vector<uint64_t> keys; };
         std::array<Sent, 256> log;
         uint16_t seq = 0;
         uint32_t gen = 0, fullCount = 0;
+        bool acked = false; uint16_t judged = 0; float loss = 0;   // share of snapshot packets that vanished
         size_t debt = 0;            // bytes sent as STATE that the snapshots have not made room for yet
     };
 
@@ -69,13 +72,14 @@ public:
     uint32_t tick() const { return netTick; }
 
 private:
-    struct Rec { uint64_t key; uint32_t hash, soft, at; uint16_t len, owner; float weight; bool must; };
+    struct Rec { uint64_t key; uint32_t hash, soft, at; uint16_t len, owner; float weight; bool must; std::array<int32_t, 6> q; };   // q: coarse pose, to see how far it moved
     void encode(Shadow& sh, const GameState& st, double now, bool force, ByteWriter& w);
     void header(const GameState& st, ByteWriter& w, bool bootstrap);
     Shadow shared;
     std::vector<Event> reliable, fx;
     std::vector<Rec> recs; std::vector<uint8_t> recBytes; std::vector<std::pair<float, uint32_t>> order;
     std::unordered_map<uint32_t, uint32_t> pieceAt;
+    uint32_t serial = 0;
     uint32_t netTick = 0, lastTick = 0, recordTick = 0; int still = 0;   // still: records in a row without a tick
     float lastPhase = 0; int8_t phaseDir = 0;
 };

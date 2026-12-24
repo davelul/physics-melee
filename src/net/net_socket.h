@@ -19,7 +19,8 @@ bool parseIp(const std::string& host, uint32_t& ip);              // dotted quad
 bool isPrivateIp(uint32_t ip);                                    // RFC1918, CGNAT, loopback, link-local
 uint32_t localIpTowards(uint32_t ip);                             // our address on the route to ip, 0 = no network
 
-// ENet host. Channel 0 is reliable and ordered, channel 1 unreliable and sequenced.
+// ENet host. Channel 0 is reliable and ordered, channel 1 unreliable: packets may be lost or overtake
+// each other, but never arrive twice. (ENet's sequenced mode throws overtaken packets away, which here would be a loss.)
 class NetTransport {
 public:
     struct Event { enum Kind { CONNECT, DISCONNECT, PACKET } kind; int peer; uint32_t data; std::vector<uint8_t> bytes; int channel; };

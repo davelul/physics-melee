@@ -11,15 +11,6 @@
 // clamped or fails the whole message.
 namespace {
 template <class S> void ioVec(S& s, Vector3& v) { s.f32(v.x); s.f32(v.y); s.f32(v.z); }
-template <class S> void ioXform(S& s, Xform& x) {
-    ioVec(s, x.pos);
-    s.f32(x.rot.x); s.f32(x.rot.y); s.f32(x.rot.z); s.f32(x.rot.w);
-    if constexpr (S::reading) {
-        x.pos = Vector3Clamp(x.pos, {-1000, -1000, -1000}, {1000, 1000, 1000});
-        float l = QuaternionLength(x.rot);
-        x.rot = l > .5f && l < 2 ? QuaternionNormalize(x.rot) : Quaternion{0, 0, 0, 1};
-    }
-}
 template <class S> void ioPos(S& s, Vector3& v) {   // 0.5 mm steps, 24 bits per axis
     for (float* f : {&v.x, &v.y, &v.z}) {
         uint8_t b[3]{};
@@ -35,7 +26,15 @@ template <class S> void ioQ16(S& s, float& f, float range) {
     int16_t q = 0;
     if constexpr (!S::reading) q = std::isfinite(f) ? (int16_t)std::lround(std::clamp(f / range, -1.f, 1.f) * 32767) : (int16_t)0;
     s.i16(q);
-    if constexpr (S::reading) f = (float)q / 32767.0f * range;
+    if constexpr (S::reading) f = std::max(-1.f, (float)q / 32767.0f) * range;
+}
+template <class S> void ioXform(S& s, Xform& x) {   // 17 bytes
+    ioPos(s, x.pos);
+    ioQ16(s, x.rot.x, 1); ioQ16(s, x.rot.y, 1); ioQ16(s, x.rot.z, 1); ioQ16(s, x.rot.w, 1);
+    if constexpr (S::reading) {
+        float l = QuaternionLength(x.rot);
+        x.rot = l > .5f && l < 2 ? QuaternionNormalize(x.rot) : Quaternion{0, 0, 0, 1};
+    }
 }
 template <class S> void ioVec16(S& s, Vector3& v, float range) { ioQ16(s, v.x, range); ioQ16(s, v.y, range); ioQ16(s, v.z, range); }
 template <class S> void ioUnit(S& s, Vector3& v) { ioVec16(s, v, 1); if constexpr (S::reading) v = normalize(v); }
@@ -117,13 +116,14 @@ template <class S> void io(S& s, RunState& r) {     // phaseTime travels in snap
 
 enum Op : uint8_t { OP_ACTOR = 1, OP_PIECE, OP_PIECE_SOFT, OP_WEAPON, OP_WEAPON_SOFT, OP_PROJECTILE, OP_PROP, OP_PICKUP, OP_RUN, OP_PLAYER, OP_DELETE, OP_EVENT };
 enum Kind : uint8_t { K_ACTOR, K_PIECE, K_WEAPON, K_PROJECTILE, K_PROP, K_PICKUP, K_COUNT };
+constexpr uint8_t MOVING = 8;   // record flag: has been moving since the last record this client was sent
 uint64_t keyOf(Kind k, uint32_t id) { return (uint64_t)k << 32 | id; }
 
 static_assert(SIM_DT > .999 / TICK_RATE && SIM_DT < 1.001 / TICK_RATE);
 constexpr float BLEED_RANGE = .5f;                 // litres/s that map to 255
 constexpr size_t MAX_CUTS = 200, MAX_DENTS = 200;
 constexpr size_t SNAP_PAYLOAD = 1150;              // stays below every sane MTU with headers
-constexpr size_t SNAP_BUDGET = 1550, SNAP_HARD = 3000;   // bytes per 30 Hz snapshot: soft for debris, hard for everything
+constexpr size_t SNAP_BUDGET = 1450, SNAP_SHARE = 150, SNAP_HARD = 3000;   // bytes per 30 Hz snapshot: total, least for what is not alive, most for what is
 
 uint32_t fnv(const uint8_t* d, size_t n, uint32_t h = 2166136261u) { for (size_t k = 0; k < n; k++) h = (h ^ d[k]) * 16777619u; return h; }
 
@@ -310,7 +310,7 @@ void StateSource::collect(const GameState& st) {
         }
     }
 }
-void StateSource::header(const GameState& st, ByteWriter& w, bool bootstrap) { w.u8(NM_STATE); w.u32(netTick); w.flag(bootstrap); w.f64(st.time); }
+void StateSource::header(const GameState& st, ByteWriter& w, bool bootstrap) { w.u8(NM_STATE); w.u32(bootstrap ? serial : serial + 1); w.u32(netTick); w.flag(bootstrap); w.f64(st.time); }
 
 void StateSource::encode(Shadow& sh, const GameState& st, double now, bool force, ByteWriter& w) {
     uint32_t gen = ++sh.gen;
@@ -404,7 +404,9 @@ bool StateSource::changes(const GameState& st, double now, bool force, std::vect
     encode(shared, st, now, force, w);
     for (auto& e : reliable) { w.u8(OP_EVENT); io(w, e); }
     reliable.clear();
-    return out.size() > empty;
+    if (out.size() == empty) return false;
+    serial++;
+    return true;
 }
 bool StateSource::effects(std::vector<uint8_t>& out) {
     out.clear();
@@ -427,14 +429,16 @@ void StateSource::record(const GameState& st) {
     still = netTick == recordTick ? still + 1 : 0; recordTick = netTick;
     for (uint32_t k = 0; k < st.pieces.size(); k++) pieceAt[st.pieces[k].id] = k;
     std::vector<bool> placed(st.pieces.size(), false);
-    auto add = [&](Kind kind, uint32_t id, uint16_t owner, float weight, bool must, auto body) {
+    auto add = [&](Kind kind, uint32_t id, uint16_t owner, float weight, bool must, const Xform& x, auto body) {
         size_t at = recBytes.size();
         BitWriter w(recBytes);
-        w.bits(kind, 3); w.var(id);
+        w.bits(kind, 3); w.bits(0, 1); w.var(id);   // the free bit is MOVING, set per receiver
         body(w);
         w.align();
         size_t len = recBytes.size() - at, core = kind == K_PROP ? len - 5 : len;   // the phase alone is not worth 30 Hz
-        recs.push_back({keyOf(kind, id), fnv(recBytes.data() + at, core), fnv(recBytes.data() + at + core, len - core), (uint32_t)at, (uint16_t)len, owner, weight, must});
+        recs.push_back({keyOf(kind, id), fnv(recBytes.data() + at, core), fnv(recBytes.data() + at + core, len - core), (uint32_t)at, (uint16_t)len, owner, x.pos.y < -15 ? .05f : weight, must, {}});   // (fallen out of the world)
+        RawPos rp = toRaw(x.pos); QRot rr = packRot(x.rot, ROT_BODY);
+        for (int k = 0; k < 3; k++) { recs.back().q[(size_t)k] = rp.v[k]; recs.back().q[(size_t)k + 3] = rr.c[k]; }
     };
     for (auto& a : st.actors) {
         ActorPose p{a.pos, wrapAngle(std::isfinite(a.yaw) ? remainderf(a.yaw, 2 * PI) : 0), a.pitch, a.blade, a.draw, a.hp, a.blood, a.stamina, a.pain, a.poise, 0, {}};
@@ -445,26 +449,26 @@ void StateSource::record(const GameState& st) {
         }
         auto ch = a.piece[P_CHEST] ? pieceAt.find(a.piece[P_CHEST]) : pieceAt.end();
         float speed = ch != pieceAt.end() ? std::min(4.f, length(st.pieces[ch->second].vel)) : 0;   // a body that is falling right now is worth looking at
-        add(K_ACTOR, a.id, a.id, 4 + 6 * speed, a.alive, [&](BitWriter& w) { ioActorHead(w, p); ioActorParts(w, p, &a.body); });
+        add(K_ACTOR, a.id, a.id, 4 + 6 * speed, a.alive, ch != pieceAt.end() ? st.pieces[ch->second].x : Xform{a.pos}, [&](BitWriter& w) { ioActorHead(w, p); ioActorParts(w, p, &a.body); });
     }
     for (size_t k = 0; k < st.pieces.size(); k++) {
         const Piece& p = st.pieces[k];
         if (placed[k]) continue;
         BodyPose b{p.x, {}};
-        add(K_PIECE, p.id, 0, 2 + 2 * std::min(6.f, length(p.vel)), false, [&](BitWriter& w) { ioBodyPose(w, b, K_PIECE); });
+        add(K_PIECE, p.id, 0, 2 + 2 * std::min(6.f, length(p.vel)), false, p.x, [&](BitWriter& w) { ioBodyPose(w, b, K_PIECE); });
     }
     for (auto& e : st.weapons) {
         BodyPose b{e.x, weaponDef(e.def).cls == WC_FLAIL ? e.flailHead - e.x.pos : Vector3{}};
-        add(K_WEAPON, e.id, e.holder, 4, e.holder != 0, [&](BitWriter& w) { ioBodyPose(w, b, K_WEAPON); });
+        add(K_WEAPON, e.id, e.holder, 4, e.holder != 0, e.x, [&](BitWriter& w) { ioBodyPose(w, b, K_WEAPON); });
     }
     for (auto& p : st.projectiles) {
         if (p.stuckPiece) continue;
         BodyPose b{p.x, {}};
-        add(K_PROJECTILE, p.id, 0, 8, false, [&](BitWriter& w) { ioBodyPose(w, b, K_PROJECTILE); });
+        add(K_PROJECTILE, p.id, 0, 8, false, p.x, [&](BitWriter& w) { ioBodyPose(w, b, K_PROJECTILE); });
     }
     for (auto& p : st.props) {
         BodyPose b{p.x, {p.t, 0, 0}};
-        add(K_PROP, p.id, 0, 4, false, [&](BitWriter& w) { ioBodyPose(w, b, K_PROP); });
+        add(K_PROP, p.id, 0, 4, false, p.x, [&](BitWriter& w) { ioBodyPose(w, b, K_PROP); });
     }
     if (st.run.phaseTime != lastPhase) phaseDir = st.run.phaseTime > lastPhase ? 1 : -1; else phaseDir = 0;
     lastPhase = st.run.phaseTime;
@@ -481,13 +485,16 @@ void StateSource::snapshot(Peer& p, const GameState& st, uint16_t own, bool ownO
         if (!ownOnly) e.gen = p.gen;
         if (e.sent && e.hash == r.hash) {
             bool phase = e.soft != r.soft && now - e.at > .2;
-            if (!phase && (e.confirmed || now - e.at < resend)) { e.prio = 0; continue; }
+            if (!phase && (e.confirmed || now - e.at < resend)) { e.prio = 0; e.rested = true; continue; }
         }
-        e.prio += r.weight;
+        // Debris that only trembles waits until there is room to spare
+        int32_t far = 0;
+        for (size_t c = 0; c < 6; c++) far = std::max(far, std::abs(e.q[c] - r.q[c]) >> (c < 3 ? 0 : 2));
+        e.prio += !e.sent ? r.weight + 25 : far <= 3 ? .1f : r.weight;
         order.push_back({r.must ? 1e6f + e.prio + (r.owner == own ? 1e6f : 0) : e.prio, k});
     }
     std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
-    size_t total = 0, repay = ownOnly ? 0 : std::min<size_t>(p.debt, 500);   // bursts of STATE take room from debris
+    size_t total = 0, must = 0, repay = ownOnly ? 0 : std::min<size_t>(p.debt, 500);   // bursts of STATE take room from debris
     p.debt -= repay;
     auto open = [&](bool withRun) {
         auto& d = packets.emplace_back(); ByteWriter w(d);
@@ -499,12 +506,17 @@ void StateSource::snapshot(Peer& p, const GameState& st, uint16_t own, bool ownO
     if (!ownOnly) open(p.fullCount % 8 == 1);   // even an empty one keeps the client's clock right
     for (auto& [prio, k] : order) {
         const Rec& r = recs[k];
-        if (!ownOnly && total + r.len > (r.must ? SNAP_HARD : SNAP_BUDGET - repay)) continue;
+        if (!ownOnly) {   // sorted: `must` come first. The rest always gets a share, and big records are not passed over for small ones
+            if (r.must) must = total + r.len;
+            if (r.must ? must > SNAP_HARD : total >= std::max(SNAP_BUDGET - repay, must + SNAP_SHARE)) { if (r.must) continue; break; }
+        }
         if (packets.empty() || packets.back().size() + r.len > SNAP_PAYLOAD) open(false);
         auto& d = packets.back();
         d.insert(d.end(), recBytes.begin() + r.at, recBytes.begin() + r.at + r.len);
         total += r.len;
         auto& e = p.ents[r.key];
+        if (e.sent && !e.rested) d[d.size() - r.len] |= MOVING;
+        e.rested = false; e.q = r.q;
         if (!e.sent || e.hash != r.hash || e.soft != r.soft) e.since = p.seq;
         e.hash = r.hash; e.soft = r.soft; e.sent = true; e.confirmed = false; e.at = now; e.prio = 0;
         p.log[p.seq & 255].keys.push_back(r.key);
@@ -512,6 +524,8 @@ void StateSource::snapshot(Peer& p, const GameState& st, uint16_t own, bool ownO
     if (!ownOnly && p.fullCount % 64 == 0) std::erase_if(p.ents, [&](auto& kv) { return kv.second.gen != p.gen; });
 }
 void StateSource::acknowledge(Peer& p, uint16_t seq, uint32_t mask) {
+    if ((int16_t)(p.seq - seq) < 0) return;   // never sent
+    if (!p.acked) { p.acked = true; p.judged = seq; }   // before this the client was still receiving the full state
     for (int k = 0; k <= 32; k++) {
         if (k && !(mask & 1u << (k - 1))) continue;
         uint16_t s = (uint16_t)(seq - k);
@@ -520,20 +534,27 @@ void StateSource::acknowledge(Peer& p, uint16_t seq, uint32_t mask) {
         l.open = false;
         for (uint64_t key : l.keys) if (auto it = p.ents.find(key); it != p.ents.end() && (int16_t)(s - it->second.since) >= 0) it->second.confirmed = true;
     }
+    for (uint16_t end = (uint16_t)(seq - 32); (int16_t)(end - p.judged) > 0;) {
+        auto& l = p.log[++p.judged & 255];
+        if (l.seq == p.judged) p.loss += ((l.open ? 1.f : 0.f) - p.loss) * .01f;
+    }
 }
 
 // =============================================================================== client
 namespace {
-constexpr double GAP = 16;   // ticks: a longer silence means the thing stood still until just before the new sample
+// Ticks to blend over when a sample follows a silence: at most GAP if the thing stood still until then, longer if it was
+// moving all along but had to wait for its turn.
+constexpr double GAP = 12, GAP_MOVING = 60;
 struct Seg { size_t a = 0, b = 0; float f = 0, dt = 0; bool moving = false; };   // blend a->b; f may exceed 1 (extrapolation); dt seconds from a to b
 template <class T> bool segment(const std::vector<T>& s, double t, double extra, Seg& o) {
-    if (s.empty()) return false;
+    if (s.empty() || t < s[0].tick - .05) return false;   // not born yet: stay where STATE put it
     size_t n = s.size();
-    if (t <= s[0].tick || n == 1) { size_t k = t <= s[0].tick ? 0 : n - 1; o = {k, k, 0, 0, false}; return true; }
+    if (n == 1) { o = {0, 0, 0, 0, false}; return true; }
     size_t b = 1;
     while (b < n - 1 && s[b].tick <= t) b++;
     size_t a = b - 1;
-    double end = s[b].tick, start = std::max<double>(s[a].tick, end - GAP);
+    double end = s[b].tick, start = std::max<double>(s[a].tick, end - (s[b].moving ? GAP_MOVING : GAP));
+    if (end - start > GAP) extra = 0;
     // Past the newest sample: run on a little, and when nothing more comes go back, for then it has come to rest there.
     double over = t - end, u = over <= extra ? t : end + std::max(0., extra - (over - extra) * .5);
     o = {a, b, (float)std::clamp((u - start) / (end - start), 0., 1 + extra / std::max(1., end - start)), (float)((end - start) / TICK_RATE), t >= start && t <= end + extra};
@@ -576,13 +597,15 @@ struct Batch {
     bool run = false; RunState runState; std::vector<std::pair<int, PlayerSlot>> players;
     std::vector<std::pair<Kind, uint32_t>> gone; std::vector<Event> events;
 };
-struct ActorSample { uint32_t tick; ActorPose p; };
-struct BodySample { uint32_t tick; Xform x; Vector3 ext{}; };
+struct ActorSample { uint32_t tick; bool moving; ActorPose p; };
+struct BodySample { uint32_t tick; bool moving; Xform x; Vector3 ext{}; };
 struct BodyTrack { std::vector<BodySample> s; Vector3 off{}; bool own = false, shown = false; float rate = 0; };
 }  // namespace
 
 struct Replica::Impl {
     std::deque<Batch> pending;
+    std::unordered_map<uint32_t, Batch> early;                     // arrived before the one they follow
+    uint32_t nextSerial = 0; bool numbered = false;
     std::deque<std::pair<uint32_t, Event>> fx;
     std::unordered_map<uint32_t, BodyDef> bodies;                  // known as soon as the message arrives
     std::unordered_map<uint32_t, std::vector<ActorSample>> actors;
@@ -610,7 +633,7 @@ struct Replica::Impl {
         BodyTrack* t = track(k, id);
         if (!t) return;
         if (fresh) { std::erase_if(t->s, [&](BodySample& s) { return s.tick < tick; }); t->shown = false; t->off = {}; t->rate = 0; }
-        insertSample(t->s, {tick, x, ext});
+        insertSample(t->s, {tick, false, x, ext});
     }
 };
 Replica::Replica() : im(std::make_unique<Impl>()) {}
@@ -621,6 +644,8 @@ float Replica::delayMs() const { return im->worldDelay * 1000; }
 bool Replica::onState(const uint8_t* d, size_t n) {
     ByteReader s(d, n);
     Batch b;
+    uint32_t serial; s.u32(serial);
+    if (s.ok && s.left() > 4 && !s.p[4] && (!im->numbered || (int32_t)(serial - im->nextSerial) < 0 || im->early.count(serial))) return true;   // the repeat of one we have
     s.u32(b.tick); s.flag(b.boot); s.f64(b.time);
     auto soft = [&](std::vector<SoftOp>& v, int k) { SoftOp o{}; s.var(o.id); for (int q = 0; q < k; q++) { uint8_t u; s.u8(u); o.v[q] = u / 255.f; } v.push_back(o); };
     while (s.ok && s.left()) {
@@ -668,7 +693,12 @@ bool Replica::onState(const uint8_t* d, size_t n) {
         auto it = im->bodies.find(p.p.actor);
         im->warm.push_back({it != im->bodies.end() ? it->second : BodyDef{}, p.p.part, p.p.armor});
     }
-    im->pending.push_back(std::move(b));
+    if (b.boot) { im->numbered = true; im->nextSerial = serial; im->early.clear(); }
+    if (serial != im->nextSerial) { if (im->early.size() < 512) im->early[serial] = std::move(b); return true; }
+    im->pending.push_back(std::move(b)); im->nextSerial++;
+    for (auto it = im->early.find(im->nextSerial); it != im->early.end(); it = im->early.find(im->nextSerial)) {
+        im->pending.push_back(std::move(it->second)); im->early.erase(it); im->nextSerial++;
+    }
     return true;
 }
 
@@ -683,22 +713,22 @@ bool Replica::onSnapshot(const uint8_t* d, size_t n) {
     std::vector<std::pair<uint32_t, ActorSample>> as; std::vector<std::pair<uint64_t, BodySample>> bs;
     bool understood = true;
     while (r.more()) {
-        uint32_t kind, id; r.bits(kind, 3); r.var(id);
+        uint32_t kind, id, moving; r.bits(kind, 3); r.bits(moving, 1); r.var(id);
         if (kind == K_ACTOR) {
-            ActorSample a{tick, {}};
+            ActorSample a{tick, moving != 0, {}};
             auto it = im->bodies.find(id);
             ioActorHead(r, a.p); ioActorParts(r, a.p, it != im->bodies.end() ? &it->second : nullptr);
             if (it == im->bodies.end()) understood = false; else as.push_back({id, a});
         } else if (kind < K_PICKUP) {
             BodyPose b; ioBodyPose(r, b, (Kind)kind);
-            bs.push_back({keyOf((Kind)kind, id), {tick, b.x, b.ext}});
+            bs.push_back({keyOf((Kind)kind, id), {tick, moving != 0, b.x, b.ext}});
         } else return false;
         r.align();
     }
     if (!r.ok) return false;
     for (auto& [id, a] : as) if (im->actors.count(id) || im->actors.size() < 512) insertSample(im->actors[id], std::move(a));
     for (auto& [k, b] : bs) if (BodyTrack* t = im->track((Kind)(k >> 32), (uint32_t)k)) insertSample(t->s, std::move(b));
-    if (withRun) { im->volNext = vol; im->haveNext = true; }
+    if (withRun && (int32_t)(tick - std::max(im->vol.tick, im->haveNext ? im->volNext.tick : 0u)) > 0) { im->volNext = vol; im->haveNext = true; }
     if (understood && im->boot) {   // otherwise the host must send it again
         int16_t ahead = (int16_t)(seq - ackSeq);
         if (!anyAck || ahead >= 64) { ackSeq = seq; ackMask = 0; anyAck = true; }
@@ -935,7 +965,7 @@ void Replica::advance(double now, int ownSlot) {
         if (it == c.actors.end()) continue;
         double t = a.id == me ? c.own : c.world;
         Seg g;
-        if (!segment(it->second, t, a.alive ? 5 : 2, g)) continue;
+        if (!segment(it->second, t, c.scale < .02f ? 0 : a.alive ? 5 : 2, g)) continue;
         const ActorPose &p = it->second[g.a].p, &q = it->second[g.b].p;
         float u = saturate(g.f);
         float step = 1 + 60 * g.dt;
@@ -961,7 +991,7 @@ void Replica::advance(double now, int ownSlot) {
         auto it = c.tracks.find(keyOf(kind, id));
         if (it == c.tracks.end()) return;
         BodyTrack& t = it->second; Seg g;
-        if (!segment(t.s, own ? c.own : c.world, own ? 5 : 3, g)) return;
+        if (!segment(t.s, own ? c.own : c.world, c.scale < .02f ? 0 : own ? 5 : 3, g)) return;
         const BodySample &a = t.s[g.a], &b = t.s[g.b];
         Xform n = blend(a.x, b.x, g.f, 1 + speed * g.dt);
         if (t.shown && t.own != own) { t.off = x.pos - n.pos; if (length(t.off) > 1.5f) t.off = {}; }

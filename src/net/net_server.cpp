@@ -26,6 +26,7 @@ struct NetServer::Impl {
         Intent now;
         uint16_t pressed = 0;       // buttons seen since the last frame: a tap between two frames must not vanish
         StateSource::Peer view;
+        std::vector<std::vector<uint8_t>> repeat;   // STATE to send once more next frame, in another datagram
     };
     Host& host;
     std::unique_ptr<NetTransport> net;
@@ -145,7 +146,12 @@ struct NetServer::Impl {
         return true;
     }
     void broadcast(bool sure, int except = -1) {
-        for (int k = 0; k < PEERS; k++) if (auto& p = peers[(size_t)k]; p.joined && k != except) { net->send(k, sure, buf); p.view.debt = std::min<size_t>(p.view.debt + buf.size(), 4000); }
+        for (int k = 0; k < PEERS; k++) if (auto& p = peers[(size_t)k]; p.joined && k != except) {
+            net->send(k, sure, buf);
+            size_t bytes = buf.size();
+            if (sure && p.view.loss > .004f && bytes <= 1100) { p.repeat.push_back(buf); bytes *= 2; }
+            p.view.debt = std::min<size_t>(p.view.debt + bytes, 4000);
+        }
     }
 };
 
@@ -190,6 +196,7 @@ void NetServer::send() {
     auto& st = im->host.sim.st;
     im->src.collect(st);
     if (!clients()) { im->src.discard(); im->net->flush(); return; }   // the first client gets a full copy when it joins
+    for (int k = 0; k < PEERS; k++) { auto& r = im->peers[(size_t)k].repeat; for (auto& d : r) im->net->send(k, false, d); r.clear(); }
     if (im->src.changes(st, now, false, im->buf)) im->broadcast(true);
     if (im->src.effects(im->buf)) im->broadcast(false);
     if (now >= im->nextSnap) {

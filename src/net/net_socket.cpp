@@ -145,7 +145,7 @@ void NetTransport::service(const std::function<void(Event&)>& on) {
 void NetTransport::send(int peer, bool reliable, const std::vector<uint8_t>& d) {
     ENetPeer* p = im->peer(peer);
     if (!p || p->state != ENET_PEER_STATE_CONNECTED || d.empty()) return;
-    ENetPacket* k = enet_packet_create(d.data(), d.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+    ENetPacket* k = enet_packet_create(d.data(), d.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNSEQUENCED);
     size_t limit = im->h->maximumPacketSize;       // meant for what strangers send us, but ENet applies it to our packets too
     im->h->maximumPacketSize = 32u << 20;
     if (k && enet_peer_send(p, reliable ? 0 : 1, k) < 0) enet_packet_destroy(k);

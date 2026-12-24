@@ -170,10 +170,10 @@ int main() {
 
     // Full game: slot 3 is the last one, the next is refused.
     auto c3 = dial("Tre"), c4 = std::unique_ptr<NetClient>();
-    for (int k = 0; k < 250 && c3->status() == NetClient::CONNECTING; k++) { c3->poll(0); idle(.004); }
+    for (double end = netNow() + 5; netNow() < end && c3->status() == NetClient::CONNECTING;) { c3->poll(0); idle(.004); }
     CHECK(c3->status() == NetClient::CONNECTED && c3->slot() == 3, "%s", c3->error().c_str());
     c4 = dial("Fire");
-    for (int k = 0; k < 250 && c4->status() == NetClient::CONNECTING; k++) { c4->poll(0); c3->poll(0); idle(.004); }
+    for (double end = netNow() + 5; netNow() < end && c4->status() == NetClient::CONNECTING;) { c4->poll(0); c3->poll(0); idle(.004); }
     CHECK(c4->status() == NetClient::FAILED, "status %d", c4->status());
     printf("fifth player: %s\n", c4->error().c_str());
     c4.reset();
