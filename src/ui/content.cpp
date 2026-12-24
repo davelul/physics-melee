@@ -49,11 +49,11 @@ ItemText itemText(uint8_t kind, uint16_t id) {
             std::string s; if (d.set && d.set < armorSets().size()) { auto& q = armorSets()[d.set]; s = std::string(q.name) + " (" + std::to_string(q.need) + " deler): " + q.desc; }
             return {d.name, m, s, d.tier, false}; }
         case IK_RELIC: { auto& d = relicDef(id); int r = std::clamp(d.rarity, 0, 3); return {d.name, std::string("relikvie · ") + rar[r], d.desc, r == 3 ? 4 : r + 1, r == 3}; }
-        case IK_HEAL: return {"Blodkalk", "tjeneste", "Fyller deg halvveis opp. Ikke spør med hvem.", 1, false};
+        case IK_HEAL: return {"Blodkalk", "tjeneste", "Fyller deg halvveis opp.", 1, false};
         case IK_ARROWS: return {"Pilbunt", "tjeneste", std::to_string(ARROWS_PER_BUNDLE) + " piler, de fleste rette.", 1, false};
         case IK_GOLD: return {"Pengepung", "gull", std::to_string(GOLD_PER_OFFER) + " gull. Fortsatt varm.", 1, false};
-        case IK_REPAIR: return {"Smeden", "tjeneste", "Banker ut bulkene i rustning og våpen.", 1, false};
-        case IK_LIMB: return {"Feltskjæreren", "tjeneste", "Syr på det du mangler. Det passer nesten.", 1, false};
+        case IK_REPAIR: return {"Smeden", "tjeneste", "Banker ut bulkene.", 1, false};
+        case IK_LIMB: return {"Feltskjæreren", "tjeneste", "Syr på det du mangler. Nesten.", 1, false};
     }
     return {"?", "", "", 1, false};
 }

@@ -18,12 +18,13 @@
 //   --solo | --split | --host | --join <ip>   skip the menu
 //   --seed N        --bot      players fight and shop by themselves
 //   --ui N          show UI debug screen N (see ui/ui_debug.h)
+//   --wave N        start the run at wave N
 //   --quality 0..2  --size W H
 //   --shot f.png T  save a screenshot at game time T seconds (repeatable) and quit after the last one
 struct Shot { std::string file; float t; };
 struct Options {
     int mode = 0; std::string ip = "127.0.0.1"; uint32_t seed = 0; bool bot = false; std::vector<Shot> shots;
-    int w = 1600, h = 900, ui = -1, quality = -1; bool sized = false;
+    int w = 1600, h = 900, ui = -1, quality = -1, wave = 1; bool sized = false;
 };
 static Options parse(int c, char** v) {
     Options o;
@@ -33,7 +34,7 @@ static Options parse(int c, char** v) {
         if (a == "--solo") o.mode = 1; else if (a == "--split") o.mode = 2; else if (a == "--host") o.mode = 3;
         else if (a == "--join") { o.mode = 4; o.ip = next(); }
         else if (a == "--seed") o.seed = (uint32_t)atoi(next()); else if (a == "--bot") o.bot = true;
-        else if (a == "--ui") o.ui = atoi(next()); else if (a == "--quality") o.quality = atoi(next());
+        else if (a == "--ui") o.ui = atoi(next()); else if (a == "--wave") o.wave = std::clamp(atoi(next()), 1, 500); else if (a == "--quality") o.quality = atoi(next());
         else if (a == "--shot") { std::string f = next(); o.shots.push_back({f, (float)atof(next())}); }
         else if (a == "--size") { o.w = std::max(320, atoi(next())); o.h = std::max(200, atoi(next())); o.sized = true; }
     }
@@ -54,7 +55,7 @@ static float hurtLevel(Hurt& h, const Actor* a, float dt) {
     if (h.actor != a->id) h = {a->blood, 0, a->id};
     h.flash = std::min(1.f, std::max(0.f, h.flash - dt * 1.1f) + std::max(0.f, h.blood - a->blood) * 9 );
     h.blood = a->blood;
-    if (!a->alive || (a->status & ST_DOWN)) return .85f;
+    if (!a->alive || (a->status & ST_DOWN)) return .6f;
     return std::max(h.flash * .8f, saturate((.62f - a->blood) * 2.2f));
 }
 
@@ -146,6 +147,7 @@ int main(int argc, char** argv) {
             if (s->host) {
                 if (s->server) s->server->poll();
                 if (!frozen) s->acc += dt * st.timeScale;
+                if (st.run.phase == RP_LOBBY && opt.wave > 1) st.run.wave = opt.wave - 1;
                 while (s->acc >= SIM_DT) { s->host->tick(); s->acc -= SIM_DT; }
                 alpha = s->acc / SIM_DT;
                 if (s->server) { s->server->send(); uc.netInfo = s->server->describe(); }

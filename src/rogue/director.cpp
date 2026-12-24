@@ -29,7 +29,7 @@ constexpr ActorKind BOSSES[] = {AK_BOSS_BUTCHER, AK_BOSS_TWINBLADE, AK_BOSS_KING
 constexpr const char* BOSS_LINES[] = {
     "MESTER ROLF, SLAKTEREN\n«Heng fra deg skjorta, så går det fortere.»",
     "TVILLINGEN\n«Vi er én mann. Det er det som er så trist.»",
-    "KONG HARALD DEN DØDE\n«Knel. Eller bli kortere.»",
+    "KONG RAGNVALD DEN DØDE\n«Knel. Eller bli kortere.»",
 };
 constexpr int WAVES_PER_ACT = 5, LAST_WAVE = 15;
 // The king is always met in his own hall (5); the way there differs from run to run.

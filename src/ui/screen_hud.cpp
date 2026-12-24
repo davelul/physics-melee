@@ -1,5 +1,6 @@
 #include <cstring>
 #include "ui/ui_impl.h"
+static bool alone(const GameState& st) { int n = 0; for (auto& p : st.run.players) n += p.connected; return n < 2; }
 using namespace ui;
 
 static std::string nameOf(const Actor& a) {
@@ -165,7 +166,7 @@ void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
     }
     std::erase_if(v.stamps, [](auto& q) { return q.t > 1.5f; });
     if (!a) {
-        d.sheet({W / 2 - 250, H - 190, 500, 92}, 8); d.text(F_BLACK, 34, {W / 2, H - 146}, "Du er død", INK, AL_CENTER); d.text(F_ITALIC, 20, {W / 2, H - 116}, "De andre får avgjøre om det var forgjeves", INK, AL_CENTER); return;
+        d.sheet({W / 2 - 250, H - 190, 500, 92}, 8); d.text(F_BLACK, 34, {W / 2, H - 146}, "Du er død", INK, AL_CENTER); d.text(F_ITALIC, 20, {W / 2, H - 116}, alone(st) ? "Publikum var i det minste fornøyd" : "De andre får avgjøre om det var forgjeves", INK, AL_CENTER); return;
     }
     // ---- the wound man, blood and breath
     v.bloodShown += (a->blood - v.bloodShown) * (1 - expf(-6 * dt)); v.staminaShown += (a->stamina - v.staminaShown) * (1 - expf(-14 * dt));
@@ -211,13 +212,16 @@ void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
     // ---- things to do right here
     Pane fake; fake.dc = d; fake.pad = panes[view].pad && !panes[view].mouse; float ay2 = H * .69f;
     if (dying) {
-        d.ribbon({W / 2, H * .62f}, 300, 66, "Du blør ut"); d.text(F_ITALIC, 22, {W / 2, H * .62f + 62}, "Hold ut til noen drar deg opp", INK, AL_CENTER, 2.5f);
+        d.ribbon({W / 2, H * .62f}, 300, 66, "Du blør ut"); d.text(F_ITALIC, 22, {W / 2, H * .62f + 62}, alone(st) ? "Ingen her kan dra deg opp" : "Hold ut til noen drar deg opp", INK, AL_CENTER, 2.5f);
     } else if (helpable) {
         std::string t = "Hold for å dra opp " + nameOf(*helpable); float tw = d.textW(F_TEXT, 22, t); d.sheet({W / 2 - tw / 2 - 58, ay2 - 32, tw + 116, 64}, 13);
         if (fake.pad) d.padBtn({W / 2 - tw / 2 - 18, ay2}, 28, 'X'); else d.keycap({W / 2 - tw / 2 - 18, ay2}, 28, "E"); d.text(F_TEXT, 22, {W / 2 - tw / 2 + 8, ay2 + 7}, t);
     } else {
         const WeaponEntity* best = nullptr; float bd = 1.7f; for (auto& w : st.weapons) if (!w.holder && w.def) { Vector3 q = w.x.pos - a->pos; q.y = 0; float l = length(q); if (l < bd) { bd = l; best = &w; } }
-        if (best) {
+        // Out of the way while someone is trying to kill you, unless you have nothing to fight with
+        bool busy = false; for (auto& e : st.actors) busy |= e.alive && e.team != a->team && length(e.pos - a->pos) < 4;
+        if (busy && me.weapons[me.activeSlot]) best = nullptr;
+        if (best) { ay2 = H * .80f;
             const WeaponDef& wd = weaponDef(best->def); uint16_t mine = me.weapons[me.activeSlot]; WStats n = weaponStats(best->def), o = weaponStats(mine);
             float bw2 = 430; Rectangle q{W / 2 - bw2 / 2, ay2 - 46, bw2, 96}; d.sheet(q, 14); d.weapon(best->def, {q.x + 52, q.y + 48}, 72, .79f);
             if (fake.pad) d.padBtn({q.x + 112, q.y + 34}, 26, 'X'); else d.keycap({q.x + 112, q.y + 34}, 26, "E"); d.fit(F_BLACK, 27, {q.x + 134, q.y + 43}, 270, wd.name);
@@ -228,8 +232,8 @@ void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
         }
     }
     // ---- first steps
-    if (r.wave == 1 && r.phase == RP_FIGHT && r.phaseTime < 14 && view < 2) {
-        Dc q = d; q.a *= saturate(r.phaseTime) * saturate((14 - r.phaseTime) / 1.5f); std::string t = fake.pad ? "Høyre stikke er klingen. Sving den!" : "Musa er klingen. Sving den!"; float tw = q.textW(F_TEXT, 23, t);
+    if (r.wave == 1 && r.phase == RP_FIGHT && r.phaseTime > 5.5f && r.phaseTime < 18 && view < 2) {   // after the banner
+        Dc q = d; q.a *= saturate(r.phaseTime - 5.5f) * saturate((18 - r.phaseTime) / 1.5f); std::string t = fake.pad ? "Høyre stikke er klingen. Sving den!" : "Musa er klingen. Sving den!"; float tw = q.textW(F_TEXT, 23, t);
         q.sheet({W / 2 - tw / 2 - 74, H * .24f - 34, tw + 116, 66}, 15); float s = sinf(g.time * 4) * 8; q.emblem(key("mouse", 9), {W / 2 - tw / 2 - 34 + s, H * .24f - 1}, 48, [](Canvas& c2) { drawMouse(c2, -1); }); q.text(F_TEXT, 23, {W / 2 - tw / 2 + 2, H * .24f + 7}, t);
     }
 }
