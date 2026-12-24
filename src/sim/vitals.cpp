@@ -5,7 +5,7 @@ namespace {
 constexpr float LITRES = 5.f;
 constexpr float DEAD_BLOOD = .42f, FAINT_BLOOD = .53f;
 // litres/s through a fully severed main vessel of each part (compressed time: a lost leg kills in about 15 s)
-const float ARTERY[PART_COUNT] = {.3f, .45f, .5f, .3f, .11f, .075f, .035f, .11f, .075f, .035f, .24f, .11f, .035f, .24f, .11f, .035f};
+const float ARTERY[PART_COUNT] = {.3f, .45f, .5f, .3f, .15f, .1f, .04f, .15f, .1f, .04f, .36f, .17f, .04f, .36f, .17f, .04f};
 
 const PartId CHILD[PART_COUNT] = {P_NONE, P_NONE, P_NONE, P_NONE, P_LARM_L, P_HAND_L, P_NONE, P_LARM_R, P_HAND_R, P_NONE,
                                   P_SHIN_L, P_FOOT_L, P_NONE, P_SHIN_R, P_FOOT_R, P_NONE};
@@ -96,7 +96,7 @@ void healActor(SimWorld& w, uint16_t id, float amount) {
     CombatState& c = combatOf(w);
     ActorInj& s = c.act[id];
     float k = saturate(1 - amount);
-    s.shock *= k; s.isDying = false; s.dying = 0; s.down = false;
+    s.shock *= k; s.isDying = false; s.cause = DC_BLOOD; s.dying = 0; s.down = false;
     a->status &= ~ST_DOWN;
     for (auto x : a->piece) if (x) {
         PieceInj& in = c.inj[x];
@@ -206,6 +206,11 @@ void vitalsStep(SimWorld& w, float dt) {
             if (v < .97f) w.weaken(id, (PartId)k, v);
         }
         uint32_t fresh = out & ~(uint32_t)s.disabled;
+        float torn = 0;
+        for (int k = P_UARM_L; k < PART_COUNT; k++) if (!a->piece[k] && !(s.lost & (1u << k))) torn += isLeg((PartId)k) ? .075f : .055f;
+        s.lost = 0;
+        for (int k = 0; k < PART_COUNT; k++) if (!a->piece[k]) s.lost |= (uint16_t)(1u << k);
+        if (torn > 0) { s.painCd = 0; hurtActor(c, w, id, torn, 1); }
         s.disabled = (uint16_t)out;
         a->disabledParts = (uint16_t)out;
         for (int h = 0; h < 2; h++) if (a->weapon[h] && (out & (1u << (h ? P_HAND_L : P_HAND_R)))) w.drop(id, h);
@@ -225,12 +230,12 @@ void vitalsStep(SimWorld& w, float dt) {
             w.knockdown(id, .4f);
             twitch(c, w, *a, 2.2f, dt * 1.5f);
         }
-        if (brain >= .6f) { die(c, w, id, s.cause == DC_CRUSH || c.inj[a->piece[P_HEAD]].bone >= 1 ? DC_CRUSH : DC_BRAIN); continue; }
+        if (brain >= .6f) { die(c, w, id, s.cause == DC_DECAP ? DC_DECAP : s.cause == DC_CRUSH || c.inj[a->piece[P_HEAD]].bone >= 1 ? DC_CRUSH : DC_BRAIN); continue; }
         if (c.inj[a->piece[P_HEAD]].spine > .6f) doom(.6f, DC_SPINE);
         else if (heart >= .3f) doom(c.rng.range(1.4f, 4.f) * (1.3f - heart * .8f), DC_HEART);
         if (s.isDying && (s.dying -= dt) <= 0) { die(c, w, id, s.cause); if (a->alive) continue; continue; }
         if (a->blood < DEAD_BLOOD) { die(c, w, id, heart > .25f ? DC_HEART : DC_BLOOD); continue; }
-        if (s.shock >= 1) { die(c, w, id, s.cause == DC_FIRE ? DC_FIRE : c.inj[a->piece[P_CHEST]].internal + c.inj[a->piece[P_BELLY]].internal > .02f ? DC_CRUSH : DC_OTHER); continue; }
+        if (s.shock >= 1) { die(c, w, id, s.cause == DC_FIRE ? DC_FIRE : c.inj[a->piece[P_CHEST]].internal + c.inj[a->piece[P_BELLY]].internal > .02f ? DC_CRUSH : s.poison > 0 ? DC_OTHER : DC_BLOOD); continue; }
         a->hp = saturate((a->blood - DEAD_BLOOD) / (1 - DEAD_BLOOD)) * (1 - saturate(s.shock)) * (1 - brain) * (s.isDying ? .15f : 1.f);
         s.lastBlood = a->blood;
     }

@@ -32,7 +32,7 @@ struct Swing {
     // Mass felt at a point when the weapon turns freely about its centre of mass, plus the arms behind it.
     float massAt(Vector3 lp, bool axial) const {
         const ActorSim* s = w.actorSim(holder);
-        float arm = (d->twoHanded ? .85f : .5f) * std::min(1.f, sqrtf(d->mass)) * sqrtf(s ? s->weaponForce : 1.f);
+        float arm = (d->twoHanded ? .85f : .5f) * std::min(1.f, d->mass) * sqrtf(s ? s->weaponForce : 1.f);
         if (flail) return d->mass * .65f + .2f;
         if (axial) return d->mass + arm * 2;
         float r = lp.y - d->com, I = d->mass * std::max(.01f, d->length * d->length) * .1f;
@@ -95,13 +95,14 @@ struct Swing {
 Blow Swing::detect(const Piece& p, const PieceInj& in) {
     Blow best, slap;
     const BodyDef& b = bodyOf(w, p);
-    for (int zi = 0; zi < (int)d->zones.size(); zi++) {
+    for (int pass = 0; pass < 2; pass++) for (int zi = 0; zi < (int)d->zones.size(); zi++) {   // points first
         const StrikeZone& z = d->zones[zi];
+        if ((z.type == Z_POINT) != (pass == 0)) continue;
         Vector3 q[4]; localEnds(p, z, q);
         if (z.type == Z_POINT) {
             Vector3 v = q[3] - q[1], ax = normalize(q[3] - q[2]);
             float l = length(v);
-            if (l < 2.2f * dt || dot(v, ax) < .74f * l) continue;
+            if (l < 2.2f * dt || dot(v, ax) < .62f * l) continue;
             float t = traceFlesh(b, p, in, q[1], q[3], 0);
             if (t <= 1 && t <= best.t + .08f) best = {t, BK_STAB, p.id, zi, -1, 1};
             continue;
@@ -133,6 +134,7 @@ Blow Swing::detect(const Piece& p, const PieceInj& in) {
         Vector3 el = normalize(lerp(q[1] - q[0], q[3] - q[2], t)), v = lerp(q[2] - q[0], q[3] - q[1], at);
         float l = length(v), along = dot(v, el);
         if (l < 1e-5f || fabsf(along) > .92f * l) continue;     // sliding lengthwise: neither cut nor blow
+        if (along > .72f * l && best.kind == BK_STAB) continue;
         Vector3 across = normalize(v - el * along);
         Vector3 out = length(z.out) > 0 ? z.out : Vector3{1, 0, 0};
         out = p.x.invDir(e.x.dir(out)); out = normalize(out - el * dot(out, el));
@@ -159,6 +161,7 @@ void Swing::run(const std::vector<Body>& bodies) {
         for (Vector3 q : {a, b}) lo = Vector3Min(lo, q - r), hi = Vector3Max(hi, q + r);
     }
     std::vector<Blow> blows;
+    const bool fast = length(at({0, d->length, 0}, 1) - at({0, d->length, 0}, 0)) > 4 * dt;
     const Actor* h = w.st.actor(holder);
     for (size_t k = 0; k < c.tracks.size(); k++) {
         Track& t = c.tracks[k];
@@ -168,7 +171,10 @@ void Swing::run(const std::vector<Body>& bodies) {
         if (b.mid.x + b.r < lo.x || b.mid.y + b.r < lo.y || b.mid.z + b.r < lo.z || b.mid.x - b.r > hi.x || b.mid.y - b.r > hi.y || b.mid.z - b.r > hi.z) continue;
         if (b.actor == holder && b.attached) continue;
         bool busy = false;
-        for (auto& t : c.tracks) busy |= t.weapon == e.id && t.piece == b.id;
+        for (auto& t : c.tracks) if (t.weapon == e.id && t.piece == b.id) {
+            if (t.soft && fast) t.weapon = 0;        // it leaned on the body, now it swings
+            else busy = true;
+        }
         if (busy) continue;
         const Piece* p = w.st.piece(b.id);
         if (!p || length(p->x.pos - p->prevX.pos) > .7f) continue;
@@ -216,7 +222,7 @@ void Swing::strike(const Blow& b) {
     bool frozen = va && (va->status & ST_FROZEN) && E > 28;
 
     if (b.kind == BK_BLUNT || b.kind == BK_SLAP) {
-        if (speed < 2.2f || E < 2) { ghost(b.piece); return; }
+        if (speed < 2.2f || E < 5) { ghost(b.piece); return; }
         float r = b.kind == BK_SLAP ? .03f : z.radius;
         float square = b.kind == BK_SLAP ? 1.f : .3f + .7f * std::max(0.f, -dot(ld, skinNormal(bodyOf(w, *p), *p, lp)));
         E *= square * square * (b.kind == BK_SLAP ? .45f : 1.f);
@@ -235,7 +241,7 @@ void Swing::strike(const Blow& b) {
         return;
     }
     if (speed < 1.8f && b.kind == BK_CUT) {     // the blade is only resting against the body
-        Track t; t.mode = Track::STUCK; t.weapon = e.id; t.piece = b.piece; t.zone = b.zone; t.dir = ld;
+        Track t; t.mode = Track::STUCK; t.weapon = e.id; t.piece = b.piece; t.zone = b.zone; t.dir = ld; t.soft = true;
         t.anchorP = lp; t.anchorW = onWeapon; t.edge = normalize(q[3] - q[2]);
         c.tracks.push_back(std::move(t));
         return;
@@ -290,21 +296,7 @@ void Swing::strike(const Blow& b) {
 
 void Swing::updateWound(Track& t, const CutSite& s) {
     if (t.cells.empty()) return;
-    float s0 = 1e9f, s1 = -1e9f, d0 = 1e9f, d1 = -1e9f;
-    Vector3 n = normalize(cross(t.edge, t.dir));
-    for (int i : t.cells) {
-        Vector3 q = s.u * (s.u0 + (i % s.nu + .5f) * s.cell) + s.v * (s.v0 + (i / s.nu + .5f) * s.cell);
-        float a = dot(q, t.edge), b = dot(q, t.dir);
-        s0 = std::min(s0, a); s1 = std::max(s1, a); d0 = std::min(d0, b); d1 = std::max(d1, b);
-    }
-    float half = s.cell * .5f;
-    Wound x; x.kind = Wound::GASH;
-    x.dir = t.dir; x.edge = t.edge;
-    x.depth = d1 - d0 + 2 * half; x.halfLen = (s1 - s0) * .5f + half;
-    x.width = std::clamp(.003f + x.depth * .14f, .004f, .02f);
-    Vector3 mid = s.o + t.edge * ((s0 + s1) * .5f) + t.dir * (d1 + half);
-    if (s.sumW > 0) mid += n * dot(s.sumC * (1 / s.sumW) - mid, n);
-    x.tip = mid;
+    Wound x = gashOf(s, &t.cells, t.edge, t.dir);
     putWound(w, t.piece, x, t.hasWound ? &t.wound : nullptr);
     t.wound = x; t.hasWound = true;
 }
@@ -420,35 +412,58 @@ void Swing::stab(Track& t, float t0, float E) {
     }
 }
 
-// Flesh grips the blade: no further in, hard to move sideways, free to leave the way it came.
+// Flesh grips the blade: hard to move sideways, free to leave the way it came. Leaning on it saws deeper.
 void Swing::hold(Track& t) {
     Piece* p = w.st.piece(t.piece);
     WeaponEntity* x = w.st.weapon(e.id);
     if (!p || !x) return;
     const Actor* va = w.st.actor(p->actor);
-    const bool live = va && va->alive && p->attached, soft = t.mode == Track::STUCK && t.cells.empty();
-    t.t += t.mode == Track::STAB ? 0 : dt;
+    const bool live = va && va->alive && p->attached, gliding = t.mode == Track::STAB, settling = t.t <= 0;
+    t.t += gliding ? 0 : dt;
     Vector3 wp = x->x.apply(t.anchorW), ap = p->x.apply(t.anchorP), dir = p->x.dir(t.dir), err = ap - wp;
-    if (t.mode == Track::STAB) { ap = wp; err = {}; }
+    if (gliding) { ap = wp; err = {}; }
     float in = -dot(err, dir);                       // > 0: deeper than the wound
-    float depth = t.mode == Track::STUCK ? t.wound.depth : t.depth;
-    if (t.mode != Track::STAB && (-in > depth + .015f || t.t > (live ? .55f : .15f) || length(err) > .28f)) {
+    float depth = t.mode == Track::STUCK ? t.wound.depth : t.depth, limit = !live ? .15f : t.soft ? .25f : .7f;
+    const bool grips = depth > .035f || t.bone;      // a scratch does not hold a sword, it only stops it for a moment
+    if (live && !t.soft && !grips) limit = .28f;
+    if (!gliding && (-in > depth + .015f || t.t > limit || length(err) > .25f)) {
         if (t.hasWound) w.emit({t.mode == Track::STUCK ? EV_CUT : EV_STAB, M_MUSCLE, (int16_t)p->part, t.piece, e.id, ap, dir * -3, p->x.dir(cross(t.edge, t.dir)), t.spent * .3f});
         ghost(t.piece);
+        t.soft = !grips;
         return;
     }
+    if (!t.soft && !gliding) w.weaken(holder, e.hand ? P_HAND_L : P_HAND_R, grips ? .12f : .4f);
+    if (settling && !gliding) return;                // this tick the weapon is already on its way back to the wound
     Vector3 rel = x->vel + cross(x->angVel, wp - x->x.apply({0, d->com, 0})) - w.pointVelocity(t.piece, wp);
-    float vin = dot(rel, dir);
-    Vector3 lateral = rel - dir * vin, want{};
-    want += lateral * -.6f;
-    if (t.mode != Track::STAB) want += dir * (vin > 0 ? -vin : -vin * .12f) + dir * (t.t > dt * 1.5f ? std::clamp(-in / dt * .25f, -3.f, 0.f) : 0.f);
-    float m = std::max(.15f, massAt(t.anchorW, t.mode != Track::STUCK) - .4f) * .7f;
-    Vector3 J = want * m;
-    float l = length(J), cap = soft ? 1.5f : 6.f;
+    float vin = dot(rel, dir), m = std::max(.15f, massAt(t.anchorW, t.mode != Track::STUCK));
+    if (t.mode == Track::STUCK && !t.soft && vin > .4f) {      // push-cut
+        if (CutSite* s = findSite(c.inj[t.piece], t.site)) {
+            const StrikeZone& z = d->zones[t.zone];
+            Vector3 q[4]; localEnds(*p, z, q);
+            Vector3 el = normalize(q[3] - q[2]), a = t.anchorP - el * dot(t.anchorP - q[2], el), b = a + el * length(q[3] - q[2]);
+            const float reach = .03f;
+            SweepResult r = sweepSite(*s, a, b, a + t.dir * reach, b + t.dir * reach, 1, .3f * m * vin * vin * power(*p), (live ? toughness(*va) : .75f) / std::max(.2f, sharp(z)), &t.cells);
+            if (r.area > 0) {
+                t.anchorP += t.dir * (reach * r.tStop); t.spent += r.work; ap = p->x.apply(t.anchorP); err = ap - wp; in = -dot(err, dir);
+                hurtTissue(c, w, t.piece, s, r.cm2, r.area * 1e-3f);
+                updateWound(t, *s);
+                if (siteReady(*s, p->part, false)) { finishCut((size_t)(&t - c.tracks.data())); return; }
+            }
+        }
+    }
+    if (!gliding && vin > 0) {
+        float k = t.soft ? .5f : .12f;
+        bodyImpulse(w, t.piece, wp, dir * std::min(5.f, m * vin * (1 - k) * .8f));
+        w.scaleWeaponVelocity(e.id, k, k);
+        rel = rel * k;
+    }
+    Vector3 want = (rel - dir * dot(rel, dir)) * (grips ? -.5f : -.12f);
+    if (!gliding) want += dir * (vin < 0 ? -vin * .1f : 0) - dir * (std::clamp(in, 0.f, .06f) / dt * .35f);
+    Vector3 J = want * (m * .6f);
+    float l = length(J), cap = t.soft ? .6f : 5.f;
     if (l > cap) J = J * (cap / l);
     w.weaponImpulse(e.id, wp, J);
-    w.impulse(t.piece, wp, J * -(soft ? .5f : .9f));
-    if (!soft && t.mode != Track::STAB) w.weaken(holder, e.hand ? P_HAND_L : P_HAND_R, .22f);
+    bodyImpulse(w, t.piece, wp, J * -.8f);
 }
 }  // namespace
 
