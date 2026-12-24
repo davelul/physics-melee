@@ -76,10 +76,8 @@
     done(instance, module);
   }
   const failed = (e) => { console.error(e); stop('Klarte ikke å hente spillet. Last siden på nytt, eller prøv en nyere nettleser.'); };
-  const js = document.createElement('script');
-  js.src = 'roedsnitt.js' + version;
-  js.onerror = failed;
-  js.onload = () => {
+  const load = (src, then) => { const js = document.createElement('script'); js.src = src + version; js.onerror = failed; js.onload = then; document.head.append(js); };
+  load('peerjs.min.js', () => load('roedsnitt.js', () => {
     window.roedsnitt({ canvas: $('canvas'), version, instantiateWasm: (i, d) => { wasm(i, d).catch(failed); return {}; } }).then((game) => {
       window.spill = game;
       start.disabled = false; start.textContent = room ? 'Bli med' : 'Start'; if (!room) start.focus();
@@ -93,8 +91,7 @@
       };
       $('skjema').addEventListener('submit', go);
     }, failed);
-  };
-  document.head.append(js);
+  }));
 })();
 </script>
 </body>

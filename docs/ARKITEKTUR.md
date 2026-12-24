@@ -23,6 +23,15 @@ input -> Intent -> Host { Director, AI, SimWorld(Jolt) } -> GameState + Events -
 * Everything random is seeded; arenas and body meshes are rebuilt identically on clients from ids and seeds.
 * Coordinates: metres, Y up, yaw 0 faces +Z, right hand is -X at yaw 0. Weapon space: grip at origin, blade +Y, edges ±X.
 
+## Browser version
+
+- Same sources built with Emscripten. One thread, WebGL 2, no split screen. The page is `src/web/index.html`; `cmake/webpage.cmake` puts it together in `build-web/web`.
+- `src/net/net_web.cpp` replaces ENet with WebRTC data channels (`src/web/nett.js`, PeerJS in `third_party/peerjs`). The host's browser runs the simulation. The public PeerJS broker only introduces the players; room `ABCDE` is the peer id `roedsnitt1-ABCDE`. Change the prefix when the protocol changes.
+- The broker silently closes the socket on messages that lack PeerJS' own fields, so use the library and not hand-written signalling.
+- `src/web/side.js` holds mouse capture, storage, clipboard and the worker timer that keeps a host in a hidden tab ticking. Sound is a separate `lyd.wasm`, rendered in a worker and mixed in an AudioWorklet.
+- On localhost only: `?arg=--bot&arg=--host` passes command-line flags, `?megler=127.0.0.1:9000` uses a broker of your own.
+- `.github/workflows/nettleser.yml` builds, tests in node and publishes to GitHub Pages from the default branch.
+
 ## Test hooks
 `roedsnitt --solo --bot --seed 3 --size 960 540 --shot a.png 1.5 --shot b.png 7` renders reproducible screenshots.
 `tests/test_*.cpp` are headless executables run by `ctest`.

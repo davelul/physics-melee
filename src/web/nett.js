@@ -1,140 +1,116 @@
-// Network of the browser version: WebRTC data channels straight between the players' browsers.
-// A public PeerJS broker only introduces them to each other (its plain JSON protocol, no library needed); the game
-// itself never passes through it. Used by src/net/net_web.cpp, which does framing, pings and time-outs.
+// Network of the browser version: WebRTC data channels straight between the players' browsers, set up with PeerJS.
+// Its public broker only introduces them to each other; the game itself never passes through it.
+// Used by src/net/net_web.cpp, which does framing, pings and time-outs.
 Module['RSNett'] = (function () {
-  const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(globalThis.location ? location.hostname : '');
-  const q = new URLSearchParams(globalThis.location ? location.search : '');
-  const BROKER = (LOCAL && q.get('megler')) || 'wss://0.peerjs.com/peerjs';       // tests run their own broker
-  const ICE = LOCAL && q.get('megler') ? [] : [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
   const PREFIX = 'roedsnitt1-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const CONNECT = 0, DISCONNECT = 1, PACKET = 2;
+  const CONNECT = 0, DISCONNECT = 1, PACKET = 2, FAST = 50;       // FAST: number of the unreliable channel
+  const LOCAL = globalThis.location && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const test = LOCAL && new URLSearchParams(location.search).get('megler');         // tests run a broker of their own: host:port
+  const OPTIONS = test ? { host: test.split(':')[0], port: +test.split(':')[1], path: '/', secure: false, config: { iceServers: [] } } : {};
   const nets = {}; let nextId = 1;
   const random = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => LETTERS[b % 32]).join('');
 
-  function emit(net, kind, peer, channel, bytes) {
+  function emit(net, kind, k, channel, bytes) {
     if (net.closed) return;
-    let p = 0, n = 0;
-    if (bytes) { n = bytes.length; p = Module['_rs_nett_buffer'](n); HEAPU8.set(bytes, p); }
-    Module['_rs_nett_event'](net.id, kind, peer, channel, n);
-  }
-  function say(net, type, dst, payload) {
-    if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify({ type, dst, payload }));
+    const n = bytes ? bytes.length : 0;
+    if (n) HEAPU8.set(bytes, Module['_rs_nett_buffer'](n)); else Module['_rs_nett_buffer'](0);
+    Module['_rs_nett_event'](net.id, kind, k, channel, n);
   }
   // ---- the broker
   function broker(net) {
-    if (net.closed || net.ws) return;
-    const ws = net.ws = new WebSocket(BROKER + '?key=peerjs&id=' + net.name + '&token=' + net.token + '&version=1.5.5');
-    let opened = false;
-    const beat = setInterval(() => { if (ws.readyState === 1) ws.send('{"type":"HEARTBEAT"}'); }, 5000);
-    ws.onmessage = (e) => {
-      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (!m || typeof m !== 'object') return;
-      if (m.type === 'OPEN') { opened = true; net.open = true; net.tries = 0; net.problem = ''; if (!net.host) call(net); }
-      else if (m.type === 'ID-TAKEN' && net.host && !net.wasOpen) { net.code = random(5); net.name = PREFIX + net.code; }
-      else if (m.type === 'OFFER' && net.host) answer(net, m.src, m.payload);
-      else if (m.type === 'ANSWER' || m.type === 'CANDIDATE') {
-        const p = net.peers.find((p) => p && p.remote === m.src);
-        if (p) signal(net, p, m.type, m.payload);
-      } else if (m.type === 'EXPIRE' && !net.host && net.peers[0] && !net.peers[0].up) { net.problem = 'tomt'; drop(net, 0); }
-      if (opened) net.wasOpen = true;
+    if (net.closed) return;
+    const pj = net.pj = net.host ? new Peer(PREFIX + net.code, OPTIONS) : new Peer(OPTIONS), mine = () => !net.closed && net.pj === pj;
+    const again = () => {
+      if (!mine()) return;
+      net.open = false; net.pj = null; pj.destroy();
+      if (net.host) { if (net.tries) net.problem = 'megler'; setTimeout(broker, Math.min(15000, 500 * 2 ** net.tries++), net); }
+      else if (net.tries++ < 3) setTimeout(broker, 700, net);
+      else { net.problem = 'megler'; emit(net, DISCONNECT, 0, 0); }
     };
-    ws.onclose = () => {
-      clearInterval(beat);
-      if (net.ws === ws) net.ws = null;
-      net.open = false;
-      if (net.closed) return;
-      if (net.host) { if (net.tries) net.problem = 'megler'; setTimeout(() => broker(net), Math.min(15000, 500 * 2 ** net.tries++)); }
-      else if (!net.peers[0]) { if (net.tries++ < 3) setTimeout(() => broker(net), 700); else { net.problem = 'megler'; emit(net, DISCONNECT, 0, 0); } }
-    };
+    pj.on('open', () => {
+      if (!mine()) return;
+      net.open = net.wasOpen = true; net.tries = 0; net.problem = '';
+      if (!net.host && !net.peers[0]) peer(net, 0, pj.connect(PREFIX + net.code, { reliable: true, serialization: 'raw' }));
+    });
+    pj.on('connection', (conn) => {
+      let k = 0; while (k < net.max && net.peers[k]) k++;
+      if (!mine() || !net.host || k >= net.max) conn.close(); else peer(net, k, conn);
+    });
+    // Players who are connected stay connected when the broker goes away; only newcomers need it.
+    pj.on('disconnected', () => { net.open = false; if (mine() && net.host) setTimeout(() => { if (mine() && pj.disconnected && !pj.destroyed) pj.reconnect(); }, Math.min(15000, 1000 * 2 ** net.tries++)); });
+    pj.on('error', (e) => {
+      if (!mine()) return;
+      if (e.type === 'unavailable-id' && !net.wasOpen) net.code = random(5);
+      if (e.type === 'peer-unavailable') { if (!net.host && net.peers[0] && !net.peers[0].up) { net.problem = 'tomt'; drop(net, 0); } return; }
+      if (net.peers.some((p) => p && p.up)) { if (pj.destroyed && net.host) { net.pj = null; setTimeout(broker, 3000, net); } return; }
+      if (e.type !== 'webrtc') again();
+    });
   }
   // ---- one connection
-  function peer(net, k, remote) {
-    const pc = new RTCPeerConnection({ iceServers: ICE });
-    const p = net.peers[k] = { k, remote, pc, up: false, early: [], ch: [] };
-    // both ends declare the same two channels, so there is nothing to negotiate
-    p.ch[0] = pc.createDataChannel('sikker', { negotiated: true, id: 0, ordered: true });
-    p.ch[1] = pc.createDataChannel('rask', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
-    p.ch.forEach((c, n) => {
-      c.binaryType = 'arraybuffer';
-      c.onopen = () => {
-        if (p.up || net.peers[k] !== p || p.ch[0].readyState !== 'open' || p.ch[1].readyState !== 'open') return;
+  function peer(net, k, conn) {
+    const p = net.peers[k] = { k, conn, up: false, fast: null };
+    conn.on('open', () => {
+      if (net.peers[k] !== p) return;
+      // The library's channel is reliable. Both ends add the same unreliable one next to it, without negotiation.
+      const f = p.fast = conn.peerConnection.createDataChannel('rask', { negotiated: true, id: FAST, ordered: false, maxRetransmits: 0 });
+      f.binaryType = 'arraybuffer';
+      f.onmessage = (e) => got(1, e.data);
+      f.onopen = () => {
+        if (p.up || net.peers[k] !== p) return;
         p.up = true; clearTimeout(p.late); emit(net, CONNECT, k, 0);
-        if (!net.host) setTimeout(() => { if (net.ws) { const w = net.ws; net.ws = null; w.close(); } }, 8000);   // the broker is done
+        for (const d of p.early.splice(0)) emit(net, PACKET, k, 0, d);
+        if (!net.host) setTimeout(() => { if (net.pj && !net.closed) net.pj.disconnect(); }, 8000);     // the broker is done
       };
-      c.onmessage = (e) => { if (net.peers[k] === p && e.data instanceof ArrayBuffer) emit(net, PACKET, k, n, new Uint8Array(e.data)); };
-      c.onclose = () => drop(net, k, p);
     });
-    pc.onicecandidate = (e) => { if (e.candidate) say(net, 'CANDIDATE', remote, { candidate: e.candidate.toJSON() }); };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { if (!p.up) net.problem = 'vei'; drop(net, k, p); } };
+    p.early = [];
+    const got = (channel, d) => {
+      if (net.peers[k] !== p || !(d instanceof ArrayBuffer)) return;
+      const b = new Uint8Array(d);
+      if (p.up) emit(net, PACKET, k, channel, b); else if (channel === 0 && p.early.length < 64) p.early.push(b);
+    };
+    conn.on('data', (d) => got(0, d));
+    conn.on('close', () => drop(net, k, p));
+    conn.on('error', () => { if (!p.up) net.problem = net.problem || 'vei'; drop(net, k, p); });
     p.late = setTimeout(() => { if (!p.up) { net.problem = net.problem || 'vei'; drop(net, k, p); } }, 25000);
-    return p;
   }
   function drop(net, k, only) {
     const p = net.peers[k];
     if (!p || (only && p !== only)) return;
-    net.peers[k] = null; clearTimeout(p.late); p.pc.close();
+    net.peers[k] = null; clearTimeout(p.late); p.conn.close();
     if (p.up || !net.host) emit(net, DISCONNECT, k, 0);
   }
-  async function signal(net, p, type, d) {
-    try {
-      if (type === 'CANDIDATE') {
-        if (!d || !d.candidate) return;
-        if (p.pc.remoteDescription) await p.pc.addIceCandidate(d.candidate); else if (p.early.length < 64) p.early.push(d.candidate);
-      } else {
-        await p.pc.setRemoteDescription({ type: type.toLowerCase(), sdp: String(d && d.sdp) });
-        for (const c of p.early.splice(0)) await p.pc.addIceCandidate(c);
-      }
-    } catch (e) { console.warn('RSNett', type, e.message); }
-  }
-  async function call(net) {          // client: ring the host
-    if (net.peers[0]) return;
-    const dst = PREFIX + net.code, p = peer(net, 0, dst);
-    await p.pc.setLocalDescription(await p.pc.createOffer());
-    say(net, 'OFFER', dst, { sdp: p.pc.localDescription.sdp });
-  }
-  async function answer(net, src, d) {     // host: somebody rings
-    if (typeof src !== 'string' || net.peers.some((p) => p && p.remote === src)) return;
-    let k = 0; while (k < net.max && net.peers[k]) k++;
-    if (k >= net.max) return;
-    const p = peer(net, k, src);
-    await signal(net, p, 'OFFER', d);
-    try { await p.pc.setLocalDescription(await p.pc.createAnswer()); say(net, 'ANSWER', src, { sdp: p.pc.localDescription.sdp }); }
-    catch (e) { drop(net, k, p); }
-  }
-  function end(p) { clearTimeout(p.late); setTimeout(() => p.pc.close(), 400); }       // let the farewell get out first
 
   return {
     open(host, code, max) {
-      const id = nextId++, c = host ? random(5) : code;
-      const net = nets[id] = { id, host, code: c, max, name: host ? PREFIX + c : 'roedsnitt-gjest-' + random(12), token: random(12), peers: [], ws: null, open: false, wasOpen: false, closed: false, tries: 0, problem: '' };
-      setTimeout(() => broker(net), 0);
+      const id = nextId++;
+      const net = nets[id] = { id, host, code: host ? random(5) : code, max, peers: [], pj: null, open: false, wasOpen: false, closed: false, tries: 0, problem: '' };
+      setTimeout(broker, 0, net);
       return id;
     },
     send(id, k, ch, ptr, n) {
       const p = nets[id] && nets[id].peers[k];
       if (!p || !p.up) return 0;
-      const c = p.ch[ch];
-      if (c.readyState !== 'open' || (ch === 1 && c.bufferedAmount > 48 << 10)) return 0;      // late is worse than lost
-      try { c.send(HEAPU8.slice(ptr, ptr + n)); } catch (e) { return 0; }
+      const c = ch ? p.fast : p.conn.dataChannel;
+      if (!c || c.readyState !== 'open' || (ch === 1 && c.bufferedAmount > 48 << 10)) return 0;      // late is worse than lost
+      const d = HEAPU8.slice(ptr, ptr + n);
+      try { if (ch) c.send(d); else p.conn.send(d.buffer); } catch (e) { return 0; }
       return 1;
     },
     hangup(id, k, slowly) {
       const net = nets[id], p = net && net.peers[k];
       if (!p) return;
-      net.peers[k] = null;
-      if (slowly) end(p); else { clearTimeout(p.late); p.pc.close(); }
+      net.peers[k] = null; clearTimeout(p.late);
+      if (slowly) setTimeout(() => p.conn.close(), 400); else p.conn.close();       // let the farewell get out first
     },
     close(id) {
       const net = nets[id]; if (!net) return;
       net.closed = true; delete nets[id];
-      for (const p of net.peers) if (p) end(p);
-      if (net.ws) net.ws.close();
+      for (const p of net.peers) if (p) clearTimeout(p.late);
+      if (net.pj) { net.pj.disconnect(); setTimeout(() => net.pj.destroy(), 400); }
     },
     code: (id) => (nets[id] ? nets[id].code : ''),
-    isOpen: (id) => !!(nets[id] && nets[id].open),
+    isOpen: (id) => !!(nets[id] && (nets[id].open || (nets[id].wasOpen && nets[id].tries < 3))),
     problem: (id) => (nets[id] ? nets[id].problem : ''),
-    stats: (id) => { const n = nets[id]; return n ? n.peers.map((p) => p && [p.up, p.pc.connectionState, p.ch[1].bufferedAmount]) : null; },
+    stats: (id) => { const n = nets[id]; return n ? n.peers.map((p) => p && [p.up, p.conn.peerConnection && p.conn.peerConnection.connectionState, p.fast && p.fast.bufferedAmount]) : null; },
   };
 })();
