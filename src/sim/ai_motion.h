@@ -24,6 +24,10 @@ struct BladeAim { Vector2 blade; float miss; float along; };  // miss = metres f
 BladeAim aimBlade(const GameState& st, const Actor& me, int hand, Vector3 point, Vector3 feet, float yaw, float pitch, uint16_t buttons);
 // Horizontal distance from the feet that the striking weapon covers at chest height.
 float weaponReach(const GameState& st, const Actor& me, int hand, bool thrust);
+// Where along the weapon it does its work, 0 grip .. 1 tip (an axe head, the outer half of a sword).
+float sweetSpot(const WeaponDef& d);
+// Distance to the target's middle at which cuts land with the sweet spot.
+float strikeRange(const GameState& st, const Actor& me, int hand);
 Vector3 weaponTip(const WeaponEntity& w);
 Vector3 weaponPointVel(const WeaponEntity& w, float along);   // along = metres from the grip
 Vector3 partPos(const GameState& st, const Actor& a, PartId p);     // falls back to a point near the feet
@@ -80,13 +84,14 @@ public:
     float t = 0;
     Vector2 blade{};                    // current command, continuous between swings
     float lastMiss = 9;                 // closest the real blade came to the aimed part in the last strike
+    float lastGap = 9;                  // same, to the surface of any part of the target: ~0 = touched him
     float rangeBias = 0;                // learned: stand this much closer (negative) or further
     int strikes = 0;                    // strikes launched
 private:
     void solve(const GameState& st, const Actor& me, const Actor* target, float lead, const Intent& in);
     void observe(const GameState& st, const Actor& me, const Actor* target);
     Vector2 from{}, through{}, to{}, bias{};
-    float solveT = 0, best = 9;
+    float solveT = 0, best = 9, gap = 9;
     Vector3 bestErr{};
     bool viaTop = false;
 };

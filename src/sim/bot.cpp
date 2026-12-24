@@ -12,7 +12,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
     b.hand = strikingHand(st, me);
     const WeaponEntity* we = b.hand >= 0 ? st.weapon(me.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
-    if (!b.sw.active()) { b.reach = weaponReach(st, me, b.hand, false); b.thrustReach = weaponReach(st, me, b.hand, true); }
+    if (!b.sw.active()) { b.range = strikeRange(st, me, b.hand); }
     b.interact = false; b.sprint = false;
     if ((b.strafeT -= dt) <= 0) { b.strafeT = b.rng.range(.8f, 2.2f); if (b.rng.chance(.5f)) b.strafe = -b.strafe; }
 
@@ -62,8 +62,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
     Vector3 to = flat(t->pos - me.pos), u = normalize(to, yawForward(me.yaw)), side{-u.z, 0, u.x};
     float d = length(to);
     bool shooting = we && wd.projSpeed > 0 && (isRanged(we->def) || d > 4);
-    bool spear = wd.cls == WC_SPEAR || wd.cls == WC_DAGGER;
-    float ideal = std::max(.55f, (spear ? b.thrustReach * .8f : b.reach * .77f) + b.sw.rangeBias);
+    float ideal = std::max(.55f, b.range + b.sw.rangeBias);
     auto keep = [&](float dist, float slack) { want += u * std::clamp((d - dist) / slack, -1.f, 1.f); };
     bool ready = now >= b.pauseUntil && !b.parry.holding(now);
 
