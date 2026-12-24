@@ -159,7 +159,7 @@ void vitalsStep(SimWorld& w, float dt) {
         }
 
         // ---- blood
-        float loss = 0, clot = a->player >= 0 ? 1.7f : 1.f, heart = 0, lung = 0, brain = 0, organ = 0;
+        float loss = 0, clot = a->player >= 0 ? 2.3f : 1.f, heart = 0, lung = 0, brain = 0, organ = 0;
         float cap[PART_COUNT];
         uint32_t out = 0;         // no longer controllable
         bool spineHigh = false, spineLow = false;
@@ -191,7 +191,7 @@ void vitalsStep(SimWorld& w, float dt) {
         if (spineHigh || spineLow) out |= legs;
         if (heart > .25f) loss += .14f + .3f * heart;
         const float volume = LITRES * std::max(.6f, a->body.bulk * a->body.bulk * a->body.height / 1.8f);
-        a->blood -= loss * dt * as->bleedMul * (a->player >= 0 ? .6f : 1.f) / volume;
+        a->blood -= loss * dt * as->bleedMul * (a->player >= 0 ? .4f : 1.f) / volume;
         a->status = loss > .012f ? a->status | ST_BLEED : a->status & ~ST_BLEED;
         if (lung > .15f) s.shock += lung * dt * .035f;                 // breath runs out
         if (organ > .3f) s.shock += organ * dt * .012f;

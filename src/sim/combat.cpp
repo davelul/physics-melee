@@ -19,6 +19,7 @@ struct Swing {
     WeaponEntity e; const WeaponDef* d; uint16_t holder;
     const std::vector<StrikeZone>* zones = nullptr;     // d->zones, then the shaft if the weapon has one
     Vector3 ball0{}, ball1{}; bool flail = false;
+    float lunge = 0;                // m/s that an aimed thrust is worth even without a run-up
     float keep = 1, tMax = 1, bounce = 0;    // speed left, how far through the tick the weapon got
 
     Vector3 at(Vector3 lp, float t) const { return lerp(e.prevX.apply(lp), e.x.apply(lp), t); }
@@ -36,9 +37,11 @@ struct Swing {
     // Mass felt at a point when the weapon turns freely about its centre of mass, plus the arms behind it.
     float massAt(Vector3 lp, bool axial) const {
         const ActorSim* s = w.actorSim(holder);
-        float arm = (d->twoHanded ? .85f : .5f) * std::min(1.f, d->mass) * sqrtf(s ? s->weaponForce : 1.f);
+        const bool aimed = s && s->aimed;            // a player puts his weight behind even a small knife
+        const float force = sqrtf(s ? s->weaponForce : 1.f);
+        float arm = (d->twoHanded ? .85f : aimed ? .55f : .5f) * std::clamp(d->mass, aimed ? .8f : 0.f, 1.f) * force;
         if (flail) return d->mass * .65f + .2f;
-        if (axial) return d->mass + arm * 2;
+        if (axial) return d->mass + (aimed ? 2.f * force : arm * 2);
         float r = lp.y - d->com, I = d->mass * std::max(.01f, d->length * d->length) * .1f;
         return 1 / (1 / std::max(.1f, d->mass) + r * r / I) + arm;
     }
@@ -106,7 +109,7 @@ Blow Swing::detect(const Piece& p, const PieceInj& in, bool noHaft) {
         if (z.type == Z_POINT) {
             Vector3 v = q[3] - q[1], ax = normalize(q[3] - q[2]);
             float l = length(v);
-            if (l < 2.2f * dt || dot(v, ax) < .62f * l) continue;
+            if (l < (lunge > 0 ? .5f : 2.2f) * dt || dot(v, ax) < .62f * l) continue;
             float t = traceFlesh(b, p, in, q[1], q[3], 0);
             if (t <= 1 && t <= best.t + .08f) best = {t, BK_STAB, p.id, zi, -1, 1};
             continue;
@@ -162,6 +165,13 @@ void Swing::run(const std::vector<Body>& bodies) {
     }
     zones = &known;
     if (d->zones.empty() || length(e.x.pos - e.prevX.pos) > .7f) return;
+    if (const ActorSim* s = w.actorSim(holder); s && s->aimed && s->thrustT > .10f && s->thrustT < .36f) {
+        lunge = 5.2f * std::max(.4f, s->weaponForce);
+        // the point may already lean on him from the wind-up; that must not be what saves him
+        bool in = false;
+        for (auto& t : c.tracks) in |= t.weapon == e.id && (t.mode == Track::STAB || t.mode == Track::STAB_STUCK);
+        if (!in) std::erase_if(c.tracks, [&](auto& t) { return t.weapon == e.id && (t.mode == Track::GHOST || t.soft); });
+    }
     if (d->cls == WC_FLAIL && length(e.flailHead) > 0) {
         auto it = c.flail.find(e.id);
         ball1 = e.flailHead; ball0 = it == c.flail.end() || length(it->second - ball1) > .8f ? ball1 : it->second;
@@ -226,6 +236,7 @@ void Swing::strike(const Blow& b) {
     Vector3 q[4]; localEnds(*p, z, q);
     Vector3 lp = lerp(lerp(q[0], q[1], b.s), lerp(q[2], q[3], b.s), b.t), lv = lerp(q[2] - q[0], q[3] - q[1], b.s) * (1 / dt);
     float speed = length(lv) * keep;
+    if (b.kind == BK_STAB) speed = std::max(speed, lunge);     // from close up the whole body leans on the point
     Vector3 ld = normalize(lv), wd = p->x.dir(ld), wp = p->x.apply(lp);
     uint16_t victim = p->actor;
     const bool attached = p->attached;
@@ -444,6 +455,8 @@ void Swing::hold(Track& t) {
     float depth = t.mode == Track::STUCK ? t.wound.depth : t.depth, limit = !live ? .15f : t.soft ? .25f : .7f;
     const bool grips = depth > .035f || t.bone;      // a scratch does not hold a sword, it only stops it for a moment
     if (live && !t.soft && !grips) limit = .28f;
+    // a player winds up freely past whoever stands close, and wrenches the blade loose sooner
+    if (const ActorSim* s = w.actorSim(holder); s && s->aimed) { if (t.soft) return; limit = std::min(limit, .30f); }
     if (!gliding && (-in > depth + .015f || t.t > limit || length(err) > .25f)) {
         if (t.hasWound) w.emit({t.mode == Track::STUCK ? EV_CUT : EV_STAB, M_MUSCLE, (int16_t)p->part, t.piece, e.id, ap, dir * -3, p->x.dir(cross(t.edge, t.dir)), t.spent * .3f});
         ghost(t.piece);

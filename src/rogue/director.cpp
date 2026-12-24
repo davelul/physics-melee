@@ -167,7 +167,7 @@ void Director::Impl::startWave() {
         auto& p = slot(s); auto& x = px[s];
         if (!p.connected) continue;
         p.ready = false; p.offers.clear(); p.rerollCost = 0;
-        if (newAct) x.grit = 1;
+        if (newAct) x.grit = 2;
         x.hits = 0; x.lost.clear(); x.bellT = 18; x.die = relic(s, RL_DEVIL_DIE) ? 1 + rng.i(3) : 0;
         if (hasRanged(s)) p.arrows += 10 * relic(s, RL_QUIVER);
     }

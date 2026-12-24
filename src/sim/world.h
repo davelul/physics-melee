@@ -41,6 +41,13 @@ struct ActorSim {
     float punchT[2]{}; int punchHand = 0;
     float aimW = 0;                 // 0..1 bow/crossbow raised
     Vector3 aim{0, 0, 1};           // unit, from the weapon to what the player looks at
+    bool aimed = false;             // B_AIMED: the middle of a swing passes through bladeAt
+    Vector3 bladeAt{0, 1.2f, 1};    // relative to the feet
+    Vector3 stabAt{0, 1.2f, 1};     // the same for a thrust: the middle of the body rather than its edge
+    std::vector<Vector2> path;      // what the mouse drew and the blade has yet to follow; actor.blade is path[0]
+    float pathLeft = 0, pathWait = 0;        // radians of it beyond path[0]; seconds without progress
+    float choke = 0;                // metres the hands have slid up the shaft, for someone inside the head of a long weapon
+    uint16_t mark = 0; float markDist = 9;   // whom the swing is meant for, and how far off that spot is
     float handLag = 0;              // added to blade.x for hands and shoulders, so they wait for a heavy weapon
     float twistHip = 0, twistChest = 0;
     Vector3 lean{};                 // world, radians toward x/z

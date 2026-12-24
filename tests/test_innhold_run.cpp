@@ -141,13 +141,14 @@ static void alone() {
     g.god = false; g.killer = false;
     CHECK(g.until(RP_FIGHT), "start");
     for (int t = 0; t < 30; t++) g.tick();
-    for (int round = 0; round < 2; round++) {
+    for (int round = 1; round <= 2; round++) {
         g.st().actor(g.pl(0).actor)->blood = 0;
-        for (int t = 0; t < 80 && g.s.revives == 0; t++) g.tick();
-        CHECK(g.s.revives == 1, "second wind, once");
-        if (!round) CHECK(g.run().phase == RP_FIGHT && g.st().actor(g.pl(0).actor)->blood > .6f, "on his feet again");
+        for (int t = 0; t < 80 && g.s.revives < round; t++) g.tick();
+        CHECK(g.s.revives == round, "second wind %d of two", round);
+        CHECK(g.run().phase == RP_FIGHT && g.st().actor(g.pl(0).actor)->blood > .6f, "on his feet again");
     }
-    CHECK(g.until(RP_GAMEOVER, 2000), "the second time is the last");
+    g.st().actor(g.pl(0).actor)->blood = 0;
+    CHECK(g.until(RP_GAMEOVER, 200) && g.s.revives == 2, "the third time is the last");
 }
 
 static void shopAndSlots() {

@@ -18,6 +18,7 @@ int main() {
         for (auto& ev : st.events) { splits += ev.type == EV_SPLIT; deaths += ev.type == EV_DEATH; }
         st.events.clear();
         for (auto& p : st.pieces) { if (!(fabsf(p.x.pos.x) < 100)) bad++; }
+        me = st.actor(st.run.players[0].actor);          // the tick may have moved the actors
         if (me && me->alive) if (auto* p = st.piece(me->piece[P_HEAD])) maxH = std::max(maxH, p->x.pos.y);
         if (k % 240 == 0) { auto* m = st.actor(st.run.players[0].actor); auto* hd = m ? st.piece(m->piece[P_HEAD]) : nullptr;
             printf("t=%2d actors=%zu pieces=%zu splits=%d deaths=%d head.y=%.2f\n", k / 120, st.actors.size(), st.pieces.size(), splits, deaths, hd ? hd->x.pos.y : -1); }

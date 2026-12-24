@@ -25,7 +25,7 @@ struct PlayerX {
     std::vector<std::pair<uint32_t, int>> lost;       // knocked out of the hand this wave: entity, slot
     uint16_t prevButtons = 0;
     float downT = 0, reviveT = 0, respawnT = 0; bool diedLying = false;
-    int grit = 0;                       // alone there is nobody to help: one second wind per act
+    int grit = 0;                       // alone there is nobody to help: two second winds per act
     int rerolls = 0; bool freebie = false;
     uint32_t variety = 0;               // limb groups taken during this combo
     int arrowsSeen = 0;

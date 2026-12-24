@@ -14,6 +14,7 @@ struct Settings {
     float mouseSens = 1, bladeSens = 1; bool invertY = false; bool fullscreen = false; int quality = 2;
     float master = .8f, music = .6f, sfx = 1; float shake = 1; bool gore = true; std::string name = "Sverdmann"; std::string lastHost = "127.0.0.1";
     float uiScale = 1;   // .75 .. 1.3
+    int style = 0;       // 0: a click cuts through the crosshair, 1: the mouse is always the blade
 };
 struct UiActions {   // filled by the UI, executed by the app
     enum App { NONE, START_SOLO, START_SPLIT, HOST_NET, JOIN_NET, TO_MENU, QUIT } app = NONE;

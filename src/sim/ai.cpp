@@ -32,7 +32,7 @@ bool aiInfo(const AiState& ai, uint16_t actor, AiInfo& out) {
 }
 
 void aiStep(AiState& S, SimWorld& w, float dt) {
-    if (!S.fixedDifficulty) S.difficulty = w.st.run.wave > 0 ? std::min(1.7f, .76f + .04f * w.st.run.wave) : 1.f;
+    if (!S.fixedDifficulty) S.difficulty = w.st.run.wave > 0 ? std::min(1.7f, .68f + .045f * w.st.run.wave) : 1.f;
     if (w.arena() != S.world.arena) { S.world.setArena(w.arena()); S.nav.bake(w, S.world.radius); }
     if ((S.groupT -= dt) <= 0) { aiGroup(S, w, 1 / 15.f); S.groupT = 1 / 15.f; }
     for (auto& a : w.st.actors) {

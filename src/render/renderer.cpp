@@ -120,13 +120,19 @@ void Renderer::Impl::loadShadow(int size) {
     shadowCentre = {1e9f, 0, 0};
 }
 
-bool Renderer::ready() {
+float Renderer::progress() {
     auto& I = *im;
     GLint fbo; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
     I.buildPrograms();
     glBindFramebuffer(GL_FRAMEBUFFER, fbo); glUseProgram(0);
-    for (const Program* p : {&I.pStatic, &I.pDyn, &I.pShadow, &I.pAo, &I.pCompose, &I.pFinal, &I.pFloor, &I.pWall, &I.pDrop, &I.pTrail, &I.pSprite, &I.pDecay}) if (!p->done()) return false;
-    return true;
+    int done = 0, all = 0;
+    bool worked = false;                              // one at a time: the last part of the work happens here and now
+    for (Program* p : {&I.pStatic, &I.pDyn, &I.pShadow, &I.pAo, &I.pCompose, &I.pFinal, &I.pFloor, &I.pWall, &I.pDrop, &I.pTrail, &I.pSprite, &I.pDecay}) {
+        if (!worked && !p->settled() && p->done()) p->settle(), worked = true;
+        all++; done += p->settled();
+    }
+    glUseProgram(0);
+    return (float)done / all;
 }
 void Renderer::loadArena(uint16_t id, uint32_t seed) {
     auto& I = *im;

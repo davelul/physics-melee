@@ -156,6 +156,11 @@ void Ui::Impl::lobby(Pane& p, int view) {
     bool wide = p.dc.W >= 1150; beginPane(p, key("lobby")); const Dc& d = p.dc;
     if (h.practise) {
         d.sheet({d.W / 2 - 260, 16, 520, 62}, 40); d.text(F_TEXT, 22, {d.W / 2 + 26, 54}, "Øv deg på dukkene. Tilbake til forrommet", INK, AL_CENTER); if (p.pad && !p.mouse) d.padBtn({d.W / 2 - 220, 46}, 30, 'Y'); else d.keycap({d.W / 2 - 218, 46}, 28, "Tab");
+        if ((size_t)view < c->views.size()) drawDial(d, view, c->views[view]);
+        const bool pad = p.pad && !p.mouse;
+        const char* tips[3] = {pad ? "RT hogger der du sikter" : "Klikk hogger der du sikter", pad ? "Høyre stikke fører klingen" : "Dra musa mens du klikker for å velge retning", pad ? "Tykk ring: du når fram" : "Hold inne og dra for å føre klingen selv"};
+        if (s->style) tips[0] = pad ? "Høyre stikke er klingen" : "Musa er klingen, sving den", tips[1] = pad ? "RT gir kraft i hugget" : "Hold venstre knapp for mer kraft", tips[2] = "Tykk ring: du når fram";
+        const float tw = 430, ty = d.H - 132; d.sheet({d.W / 2 - tw / 2, ty, tw, 112}, 41); for (int k = 0; k < 3; k++) d.fit(F_TEXT, 20, {d.W / 2, ty + 36 + k * 28}, tw - 40, tips[k], INK, AL_CENTER);
         if (p.nav.y || p.nav.back || (p.mouse && IsKeyPressed(KEY_TAB))) h.practise = false; endPane(p); return;
     }
     d.rect({0, 0, d.W, d.H}, alpha(INK, .38f * easeOut(p.open * 3))); float e = easeOut(p.open * 2.2f); p.dc.a = saturate(p.open * 4);

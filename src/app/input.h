@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include "sim/hand.h"
 #include "core/state.h"
 #include "ui/ui.h"
 struct ArenaDef;
@@ -12,9 +13,10 @@ struct LocalPlayer {
     Vector2 blade{.22f, .12f};
     Vector3 camPos{};
     float shake = 0;             // 0..1, decays by itself; anyone may add to it
-    Intent gather(const Settings& s, bool active, float dt);
+    Intent gather(const Settings& s, const GameState& st, bool active, float dt);
     Camera3D camera(const GameState& st, float alpha, float dt);    // once per frame, before st.events is cleared
 private:
+    Hand hand;
     // device
     float speed = 0, rest = 0, held = 0; int skip = 2; uint16_t last = 0;
     float shakeMul = 1;

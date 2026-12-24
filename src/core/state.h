@@ -217,6 +217,7 @@ enum Button : uint16_t {
     B_THRUST = 4,    // wheel / side button: stab along the camera
     B_JUMP = 8, B_DODGE = 16, B_SPRINT = 32, B_INTERACT = 64, B_KICK = 128, B_DROP = 256,
     B_SLOT1 = 512, B_SLOT2 = 1024, B_SLOT3 = 2048, B_READY = 4096,
+    B_AIMED = 8192,  // swings pass through what the crosshair points at (see sim/mark.h)
 };
 // One tick of control for an actor. Players and AI produce exactly the same struct.
 struct Intent {

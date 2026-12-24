@@ -22,12 +22,17 @@ float tissueCost(Mat m) {
 }
 float toughness(const Actor& a) {
     switch (a.body.kind) {
-    case AK_PLAYER: return 1.35f;
+    case AK_PLAYER: return 2.f;
     case AK_BRUTE: return 1.15f;
     case AK_BOSS_BUTCHER: case AK_BOSS_TWINBLADE: return 1.7f;
     case AK_BOSS_KING: return 2.f;
     default: return 1;
     }
+}
+// One unlucky blow to the head or the heart should not end a player's evening: those take half as much from each.
+static float frail(SimWorld& w, const Piece& p) {
+    const Actor* a = p.attached ? w.st.actor(p.actor) : nullptr;
+    return a && a->alive && a->player >= 0 ? .5f : 1.f;
 }
 namespace {
 struct ArmorMat { float perMm, stab, cutPass, bluntPass, dent; };   // J per mm of thickness and unit hardness
@@ -374,7 +379,7 @@ void hurtActor(CombatState& c, SimWorld& w, uint16_t victim, float shock, float 
 void stagger(CombatState& c, SimWorld& w, uint16_t actor, PartId part, float energy, float mul) {
     Actor* a = w.st.actor(actor);
     if (!a || !a->alive) return;
-    float cap = a->player >= 0 ? 1.5f : std::max(.2f, enemyDef(a->body.kind).poise);
+    float cap = a->player >= 0 ? 2.2f : std::max(.2f, enemyDef(a->body.kind).poise);
     a->poise -= energy / 170 * mul * (isLeg(part) ? 1.4f : 1.f) / cap;
     float s = saturate(energy / (90 * toughness(*a)));
     w.weaken(actor, part, 1 - .85f * s);
@@ -414,14 +419,14 @@ void hurtTissue(CombatState& c, SimWorld& w, uint32_t id, const CutSite* s, cons
     } else {
         in.muscle = std::min(1.f, in.muscle + cm2[M_MUSCLE] / ref * .45f);
         in.bone = std::min(1.f, in.bone + cm2[M_BONE] / ref * 1.2f);
-        in.spine = std::min(1.f, in.spine + cm2[M_SPINE] / 2.2f);
+        in.spine = std::min(1.f, in.spine + cm2[M_SPINE] / 2.2f * frail(w, *p));
     }
     if (in.bone >= 1 && !wasBroken) w.emit({EV_BONE_BREAK, M_BONE, (int16_t)p->part, id, 0, p->x.pos, {}, {}, 1});
     in.artery = std::min(1.f, in.artery + cm2[M_ARTERY] / .45f);
-    float sc = 1 / (b.bulk * b.bulk);
-    in.heart = std::min(1.f, in.heart + cm2[M_HEART] / 22 * sc);
+    float sc = 1 / (b.bulk * b.bulk), vital = frail(w, *p);
+    in.heart = std::min(1.f, in.heart + cm2[M_HEART] / 22 * sc * vital);
     in.lung = std::min(1.f, in.lung + cm2[M_LUNG] / 260 * sc);
-    in.brain = std::min(1.f, in.brain + cm2[M_BRAIN] / 45 * sc);
+    in.brain = std::min(1.f, in.brain + cm2[M_BRAIN] / 45 * sc * vital);
     float gutty = cm2[M_LIVER] + cm2[M_KIDNEY] + cm2[M_STOMACH] + cm2[M_GUT];
     in.organ = std::min(1.f, in.organ + gutty / 280 * sc);
     in.open += cm2[M_SKIN] * .0002f + cm2[M_MUSCLE] * .00033f + cm2[M_LIVER] * .0016f + cm2[M_KIDNEY] * .003f + cm2[M_HEART] * .012f
@@ -524,7 +529,7 @@ void bluntTrauma(CombatState& c, SimWorld& w, uint32_t id, Vector3 pos, Vector3 
     float shock = soft / 310;
     if (part == P_HEAD) {
         shock *= 1.5f;
-        in.brain = std::min(1.f, in.brain + std::max(0.f, soft - 32) / 85);
+        in.brain = std::min(1.f, in.brain + std::max(0.f, soft - 32) / 85 * frail(w, *p));
         if (alive && attached && soft > 34) applyStatus(w, actor, ST_STUN, .5f + soft / 80);
         if (alive && attached && soft > 55) w.knockdown(actor, 1.f + soft / 90);
         in.open += std::min(.03f, soft * .0002f);

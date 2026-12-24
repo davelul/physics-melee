@@ -168,10 +168,10 @@ void Ui::Impl::onlinePage(Pane& p) {
 bool Ui::Impl::settingsSheet(Pane& p, Rectangle r) {
     beginPane(p, key("settings")); float e = easeOut(p.open * 2.6f); r.y += (1 - e) * 40; p.dc.a = e; const Dc& d = p.dc;
     d.sheet(r, 3); d.text(F_BLACK, 48, {r.x + r.width / 2, r.y + 68}, "Innstillinger", INK, AL_CENTER); d.fleuron({r.x + r.width / 2, r.y + 96}, 300);
-    float x = r.x + 60, w = r.width - 120, h = std::min(42.f, (r.height - 122 - 120 - 84) / 11), y = r.y + 118; bool ch = false; auto pct = [](float v) { return std::to_string((int)lroundf(v * 100)) + " %"; };
+    float x = r.x + 60, w = r.width - 120, h = std::min(42.f, (r.height - 122 - 120 - 84) / 12), y = r.y + 118; bool ch = false; auto pct = [](float v) { return std::to_string((int)lroundf(v * 100)) + " %"; };
     auto row = [&] { Rectangle q{x, y, w, h}; y += h; return q; };
     auto head = [&](const char* t) { y += 8; d.text(F_BLACK, 26, {x, y + 24}, t); d.line({x + d.textW(F_BLACK, 26, t) + 14, y + 17}, {x + w, y + 17}, 1.4f, alpha(INK, .6f)); y += 32; };
-    head("Hånd"); ch |= slider(p, "ms", row(), "Musefart", s->mouseSens, .2f, 3, pct(s->mouseSens)); ch |= slider(p, "bs", row(), "Klingefart", s->bladeSens, .3f, 2.5f, pct(s->bladeSens)); ch |= toggle(p, "iy", row(), "Snu opp og ned", s->invertY);
+    head("Hånd"); ch |= choice(p, "st", row(), "Styring", s->style, {"Klikk og hogg", "Fri klinge"}); ch |= slider(p, "ms", row(), "Musefart", s->mouseSens, .2f, 3, pct(s->mouseSens)); ch |= slider(p, "bs", row(), "Klingefart", s->bladeSens, .3f, 2.5f, pct(s->bladeSens)); ch |= toggle(p, "iy", row(), "Snu opp og ned", s->invertY);
     head("Øre"); ch |= slider(p, "v0", row(), "Alt", s->master, 0, 1, pct(s->master)); ch |= slider(p, "v1", row(), "Musikk", s->music, 0, 1, pct(s->music)); ch |= slider(p, "v2", row(), "Lyder", s->sfx, 0, 1, pct(s->sfx));
     head("Øye"); ch |= choice(p, "q", row(), "Kvalitet", s->quality, {"Enkel", "God", "Praktfull"}); ch |= slider(p, "sh", row(), "Skjermristing", s->shake, 0, 1.5f, pct(s->shake)); ch |= slider(p, "us", row(), "Tall og figurer i kamp", s->uiScale, .75f, 1.3f, pct(s->uiScale));
     ch |= toggle(p, "go", row(), "Blod og innmat", s->gore); ch |= toggle(p, "fs", row(), "Fullskjerm", s->fullscreen);
@@ -188,7 +188,7 @@ bool Ui::Impl::helpSheet(Pane& p, Rectangle r) {
         d.fit(F_BLACK, 27, {px + cw / 2, y + ph + 34}, cw, t1, INK, AL_CENTER); d.para(F_TEXT, 19, {px + 4, y + ph + 60}, cw - 8, t2, INK);
     };
     FigPart body[PART_COUNT];
-    panel(0, "Musa er klingen", "Sving musa, og sverdet følger etter. Kuttet går nøyaktig der eggen går. Fart og tyngde avgjør hvor dypt.", [&](V2 o) {
+    panel(0, s->style ? "Musa er klingen" : "Sikt og klikk", s->style ? "Sving musa, og sverdet følger etter. Kuttet går nøyaktig der eggen går. Fart og tyngde avgjør hvor dypt." : "Et klikk hogger der du sikter, i den retningen du drar musa. Hold knappen inne og dra for å føre klingen selv. Tykk ring betyr at du når fram.", [&](V2 o) {
         float a = sinf(t * 1.7f), prev = sinf(t * 1.7f - .5f); V2 m{o.x - cw * .24f + a * 46, o.y + 26 - fabsf(a) * 12};
         d.curve(smooth({{o.x - cw * .24f - 62, o.y + 80}, {o.x - cw * .24f, o.y + 90}, {o.x - cw * .24f + 62, o.y + 80}}, false), 3, INK, 0, 0); d.emblem(key("mouse", 9), m, 96, [](Canvas& c) { drawMouse(c, -1); });
         V2 h{o.x + cw * .2f, o.y + 86}; Pts tr; for (int k = 0; k <= 14; k++) { float q = Lerp(prev, a, k / 14.f) * .95f; tr.push_back({h.x + sinf(q) * 158, h.y - cosf(q) * 158}); } d.curve(tr, 14, alpha(BLOOD, .85f), 0, 9);
@@ -203,14 +203,14 @@ bool Ui::Impl::helpSheet(Pane& p, Rectangle r) {
     });
     y += ph + 172; d.line({x, y - 22}, {x + W, y - 22}, 1.6f, alpha(INK, .6f));
     struct K { const char* key; char pad; const char* text; const char* pt; };
-    static const K ks[] = {{"WASD", 0, "Gå", "Venstre stikke"}, {"V. mus", 0, "Kraftgrep, spenn buen", "RT"}, {"H. mus", 0, "Dekk deg med våpen eller skjold", "LT"}, {"Hjul / F", 0, "Stikk rett fram", "RB"}, {"Mellomrom", 0, "Hopp", "A"}, {WEB ? "C" : "Ctrl", 0, "Kast deg unna", "B"},
+    static const K ks[] = {{"WASD", 0, "Gå", "Venstre stikke"}, {"V. mus", 0, "Hogg, spenn buen", "RT"}, {"H. mus", 0, "Dekk deg med våpen eller skjold", "LT"}, {"Hjul / F", 0, "Stikk rett fram", "RB"}, {"Mellomrom", 0, "Hopp", "A"}, {WEB ? "C" : "Ctrl", 0, "Kast deg unna", "B"},
         {"Shift", 0, "Spring", "L3"}, {"Q", 0, "Spark", "Y"}, {"E", 0, "Ta opp, hjelp en venn", "X"}, {"G", 0, "Slipp våpenet", "–"}, {"1 2 3", 0, "Bytt våpen", "Styrekors"}, {"Esc", 0, "Pause", "Start"}};
     int cols = W > 1000 ? 3 : 2, rows = (12 + cols - 1) / cols; float rh = std::min(40.f, (r.y + r.height - 78 - y) / rows), kw = W / cols;
     for (int k = 0; k < 12; k++) {
         V2 q{x + (k / rows) * kw, y + 8 + (k % rows) * rh}; float w1; d.keycap({q.x, q.y + 6}, 27, ks[k].key, AL_LEFT, &w1); float tx = q.x + 122;
         d.text(F_TEXT, 18, {tx, q.y + 12}, ks[k].text); d.text(F_ITALIC, 18, {q.x + kw - 26, q.y + 12}, ks[k].pt, alpha(INK, .72f), AL_RIGHT);
     }
-    d.para(F_ITALIC, 18, {x, r.y + r.height - 44}, W - 240, "Med håndkontroll styrer høyre stikke klingen. Hold LB for å se deg rundt.", alpha(INK, .85f), AL_LEFT, 2);
+    d.para(F_ITALIC, 18, {x, r.y + r.height - 44}, W - 240, "Med håndkontroll hogger RT der du sikter, og høyre stikke fører klingen. Hold LB for å se deg rundt.", alpha(INK, .85f), AL_LEFT, 2);
     bool back = button(p, "back", {r.x + r.width - 230, r.y + r.height - 70, 180, 46}, "Tilbake") || p.nav.back;
     p.dc.a = 1; endPane(p); if (back) { sound(1); menuT = std::max(menuT, 3.f); } return back;
 }

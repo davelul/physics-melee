@@ -17,6 +17,7 @@ EM_JS(void, jsFull, (int on), { Module['RSSide'].fullscreen(!!on); })
 EM_JS(int, jsIsFull, (), { return document.fullscreenElement ? 1 : 0; })
 EM_JS(void, jsCopy, (const char* room), { Module['RSSide'].copyLink(UTF8ToString(room)); })
 EM_JS(void, jsStart, (int which, char* out, int cap), { stringToUTF8(Module['RSSide'].takeStart(which), out, cap); })
+EM_JS(void, jsProgress, (double at, double next, const char* what), { const f = Module['RSSide'].progress; if (f) f(at, next, UTF8ToString(what)); })
 EM_JS(int, jsHidden, (), { return document.hidden ? 1 : 0; })
 // clang-format on
 
@@ -44,5 +45,6 @@ std::string startRoom() { return start(0); }
 std::string pasted() { return start(2); }
 std::string startName() { return start(1); }
 double now() { return emscripten_get_now() / 1000; }
+void progress(float at, float next, const char* what) { jsProgress(at, next, what); }
 bool hidden() { return jsHidden(); }
 }  // namespace web

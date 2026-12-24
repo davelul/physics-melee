@@ -7,7 +7,7 @@ namespace {
 template <class F> void fields(Settings& s, F f) {
     f("mouseSens", s.mouseSens, .1f, 5.f); f("bladeSens", s.bladeSens, .1f, 5.f); f("invertY", s.invertY); f("fullscreen", s.fullscreen);
     f("quality", s.quality, 0, 2); f("master", s.master, 0.f, 1.f); f("music", s.music, 0.f, 1.f); f("sfx", s.sfx, 0.f, 1.f);
-    f("shake", s.shake, 0.f, 2.f); f("gore", s.gore); f("name", s.name); f("lastHost", s.lastHost); f("uiScale", s.uiScale, .75f, 1.3f);
+    f("shake", s.shake, 0.f, 2.f); f("gore", s.gore); f("name", s.name); f("lastHost", s.lastHost); f("uiScale", s.uiScale, .75f, 1.3f); f("style", s.style, 0, 1);
 }
 struct Reader {
     std::string key, val;

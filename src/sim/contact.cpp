@@ -86,6 +86,11 @@ void SimWorld::Impl::flails(float dt) {
         if (!wp.hasBall || length(wp.ball - tip1) > chain + 1.2f) { wp.ball = tip1 - Vector3{0, chain, 0}; wp.ballVel = e.vel; wp.hasBall = true; }
         const int N = 4; const float h = dt / N;
         Vector3 tv = (tip1 - tip0) / dt, pull{};
+        if (const Actor* a = w.st.actor(e.holder)) if (const ActorSim& s = acts[a->id].s; s.aimed && s.mark && s.swing > .3f) {
+            // a flick of the wrist at the right moment: a player's ball bends toward the one it is meant for
+            const Vector3 to = a->pos + s.bladeAt - wp.ball; const float sp = length(wp.ballVel), l = length(to);
+            if (sp > 2.5f && l < 1.1f && dot(to, tv) > 0) wp.ballVel = normalize(wp.ballVel / sp + to * (14 * dt / std::max(l, .2f)), wp.ballVel) * std::min(sp + 30 * dt, 15.f);
+        }
         for (int k = 1; k <= N; k++) {
             Vector3 tip = lerp(tip0, tip1, (float)k / N), old = wp.ball;
             wp.ballVel.y -= G * h; wp.ballVel = wp.ballVel * (1 - .25f * h);

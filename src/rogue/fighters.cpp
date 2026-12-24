@@ -402,7 +402,7 @@ void DI::playerLife(int s, float dt) {
             Vector3 c = a->pos;
             revive(s, -1);
             for (auto& [id, e] : ex) if (!e.dead) if (Actor* q = st().actor(id); q && length(q->pos - c) < 3.5f) { shove(id, normalize(Vector3{q->pos.x - c.x, .2f, q->pos.z - c.z}) * 5); w->knockdown(id, 1.4f); }
-            banner("ANDRE PUST\nDøden så en annen vei. Bare denne ene gangen.", 4);
+            banner(x.grit > 0 ? "ANDRE PUST\nDøden så en annen vei. Den gjør det én gang til." : "ANDRE PUST\nDøden så en annen vei. Det var siste gang.", 4);
             crowd(1);
             return;
         }
@@ -584,7 +584,7 @@ void DI::enemyDied(uint16_t id, EnemyX& x) {
         float style = 1 + (.1f * std::min(p.combo - 1, 15) + .15f * groups) * (1 + .5f * relic(s, RL_GALLOWS_HUMOUR));
         if (x.cause == DC_DECAP) style += .3f; else if (x.cause == DC_BISECT) style += .5f; else if (x.cause == DC_FALL || x.cause == DC_FIRE) style += .4f;
         setGold(s, std::max(1, (int)(x.gold * mul * style + .5f)));
-        if (int t = relic(s, RL_BLOOD_THIRST)) heal(s, .04f * t);
+        heal(s, .03f + .04f * relic(s, RL_BLOOD_THIRST));        // blood for blood
         static constexpr struct { int n; const char* t; } CALLS[] = {{4, "BLODIG BRA"}, {7, "SLAKTEFEST"}, {11, "FOLKET HYLER"}, {16, "PRESTEN GÅR HJEM"}, {24, "DET FINNES IKKE ORD"}};
         for (auto& c : CALLS) if (p.combo == c.n) { banner(std::string(c.t) + "\n" + p.name + ": " + std::to_string(c.n) + " på rad", 2.5f); crowd(std::min(1.f, .4f + c.n * .05f)); }
         if (p.combo >= 3) crowd(std::min(1.f, .2f + .06f * p.combo));
@@ -594,7 +594,7 @@ void DI::enemyDied(uint16_t id, EnemyX& x) {
     if (x.affix == AF_BURSTING) { explode(core, x.elite ? 3.2f : 2.4f, x.elite ? .5f : .3f, -1); }
     if (x.boss) { slowmo(.2f, .8f); crowd(1); }
     bool any = false; for (int s = 0; s < MAX_PLAYERS; s++) any |= slot(s).connected && hasRanged(s);
-    int heartChance = x.boss || x.elite ? 100 : 11;
+    int heartChance = x.boss || x.elite ? 100 : 16;
     if (rng.i(100) < heartChance) dropPickup(IK_HEAL, 0, x.boss ? 40 : 18, pos);
     if (x.boss) for (int g = 0; g < 5; g++) dropPickup(IK_GOLD, 0, 10, pos + Vector3{rng.range(-1, 1), 0, rng.range(-1, 1)});
     else if (x.elite || rng.chance(.28f)) dropPickup(IK_GOLD, 0, 2 + rng.i(3 + run().wave / 2), pos + Vector3{rng.range(-.4f, .4f), 0, rng.range(-.4f, .4f)});

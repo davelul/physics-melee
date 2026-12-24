@@ -20,6 +20,7 @@ void copyLink(const std::string& room);             // the address of this page 
 std::string pasted();                               // text the player pasted since the last call
 std::string startRoom();                            // room from the link that was opened, empty after the first call
 std::string startName();                            // name typed on the front page, may be empty
+void progress(float at, float next, const char* what);   // the bar on the front page: 0..1 so far, how far this step may reach, its name. 1 = ready
 double now();                                       // seconds
 bool hidden();                                      // the tab is not visible: no frames are drawn
 }  // namespace web

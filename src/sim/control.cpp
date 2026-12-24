@@ -1,4 +1,5 @@
 // Turns intents into movement, feet, actions and muscle forces.
+#include "sim/mark.h"
 #include "sim/world_impl.h"
 using namespace JPH;
 
@@ -176,21 +177,54 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     const float up = saturate((s.rise - .7f) / .3f);   // how much of the normal control is back
     setCapsule(a, c, true, crawling || s.rise < .5f);
 
-    a.yaw = wrapAngle(a.yaw + std::clamp(wrapAngle(in.yaw - a.yaw), -11 * dt, 11 * dt) * (crawling ? .22f : .15f + .85f * up));
+    // what the crosshair is on; it moves slowly under a cut that is already on its way
+    s.aimed = in.buttons & B_AIMED;
+    s.mark = 0;
+    if (s.aimed) {
+        const BladeMark m = bladeMark(w.st, a, in.yaw, in.pitch);
+        Vector3 to = m.actor ? m.at - a.pos : cameraPivot({}, a.body.height, in.yaw) + lookDir(in.yaw, in.pitch) * 2.6f;
+        s.mark = m.actor; s.markDist = m.dist;
+        to.y = std::max(to.y, .12f);
+        s.stabAt = m.actor ? m.core - a.pos : to;
+        s.bladeAt += (to - s.bladeAt) * ease(dt, s.swing > .6f ? 9.f : 26.f);
+    }
+    {   // someone inside the head of a long weapon: the hands slide up the shaft
+        const WeaponEntity* e = w.st.weapon(a.weapon[0] ? a.weapon[0] : a.weapon[1]);
+        const WeaponDef& d = weaponDef(e ? e->def : 0);
+        float to = 0; const float head = headStart(d), room = hypotf(hypotf(s.bladeAt.x, s.bladeAt.z), std::max(0.f, 1.15f - s.bladeAt.y));
+        const bool thrust = s.thrustT > 0 && s.thrustT < .3f;
+        if (s.mark && e && isMelee(d) && d.cls != WC_FLAIL && head > .3f && (thrust || s.swing > .25f || s.power > .1f))
+            to = std::clamp((thrust ? d.length + .30f : head + .55f) - room, 0.f, std::max(0.f, head - .30f));
+        s.choke += (to - s.choke) * ease(dt, to > s.choke ? 24.f : 5.f);
+        if (s.choke < .004f && to == 0) s.choke = 0;
+    }
+    // in a swing the shoulders square up to the one it is meant for; the camera looks past them
+    float face = in.yaw;
+    if (s.mark && (s.swing > .25f || s.power > .1f || s.thrustT > 0)) face += std::clamp(wrapAngle(atan2f(s.bladeAt.x, s.bladeAt.z) - in.yaw), -.8f, .8f);
+    a.yaw = wrapAngle(a.yaw + std::clamp(wrapAngle(face - a.yaw), -11 * dt, 11 * dt) * (crawling ? .22f : .15f + .85f * up));
     a.pitch = std::clamp(in.pitch, -1.3f, 1.3f);
-    a.blade = {std::clamp(in.blade.x, -1.f, 1.f), std::clamp(in.blade.y, -1.f, 1.f)};
+    const Vector2 drawn{std::clamp(in.blade.x, -1.f, 1.f), std::clamp(in.blade.y, -1.f, 1.f)};
+    if (!s.aimed || !(a.weapon[0] || a.weapon[1])) { s.path.clear(); s.pathLeft = 0; a.blade = drawn; }
+    else {                                              // drive() moves on along the path as the weapon keeps up
+        if (s.path.empty() || Vector2Distance(s.path.back(), drawn) > .004f) s.path.push_back(drawn);
+        float left = 0;
+        for (size_t k = s.path.size() - 1; k > 0; k--) if ((left += Vector2Distance(s.path[k], s.path[k - 1])) > 2.8f) { s.path.erase(s.path.begin(), s.path.begin() + k - 1); break; }
+        s.pathLeft = std::min(left, 2.8f) * 1.6f;
+        a.blade = s.path[0];
+    }
     s.stumble = std::max(0.f, s.stumble - dt);
 
     // blade speed asked for decides how far the arm reaches
-    s.bladeV += (Vector2Distance(a.blade, s.prevBlade) / dt - s.bladeV) * ease(dt, 60);
+    s.bladeV += (Vector2Distance(drawn, s.prevBlade) / dt - s.bladeV) * ease(dt, 60);
     float want = saturate((s.bladeV - 1.6f) / 5);
     s.swing = want > s.swing ? s.swing + (want - s.swing) * ease(dt, 30) : std::max(want, s.swing - dt * 3.2f);
     if (crawling) s.swing *= .6f;
     actions(a, c, dt, up > .3f || crawling ? pressed : 0);
-    s.prevBlade = a.blade;
+    s.prevBlade = drawn;
 
     // walking
-    const Vector3 f = yawForward(a.yaw), r = yawRight(a.yaw);
+    const float walk = s.aimed && s.crawl < .5f ? in.yaw : a.yaw;
+    const Vector3 f = yawForward(walk), r = yawRight(walk);
     s.grounded = c.ch->GetGroundState() == CharacterVirtual::EGroundState::OnGround;
     Vector2 mv = in.move; if (float l = Vector2Length(mv); l > 1) mv = mv / l;
     bool sprint = (in.buttons & B_SPRINT) && mv.y > .3f && a.stamina > .02f && !crawling && s.guard < .3f && s.hop <= 0;
@@ -208,8 +242,25 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     if (sprint && length(wish) > 1) { a.stamina -= .085f * dt; s.idle = 0; }
     if (s.hop > 0 && length(wish) > .5f) { a.stamina -= .12f * dt; s.idle = 0; }
     // small step into the swing
-    if (s.swing > .5f && !crawling && s.grounded && mv.y >= 0 && s.stumble <= 0) wish += f * (.45f * s.swing * (.6f + s.power));
-    float acc = s.grounded ? (crawling ? 8.f : length(wish) > length(c.hv) ? 24.f : 30.f) : 5.f;
+    float leap = 0;
+    const bool ableStep = !crawling && s.grounded && s.stumble <= 0 && up > .9f;
+    if (s.aimed && s.mark && ableStep && (s.swing > .3f || s.power > .15f || (s.thrustT > 0 && s.thrustT < .25f)) && mv.y > -.3f) {
+        // the feet bring a short weapon to where a long one would already be
+        const WeaponEntity* e = w.st.weapon(a.weapon[0] ? a.weapon[0] : a.weapon[1]);
+        const WeaponDef& d = weaponDef(e ? e->def : 0);
+        const Vector3 to = normalize(flat(s.bladeAt), f);
+        const float gap = isMelee(d) ? s.markDist + .10f - standingReach(a, d, s.bladeAt.y) : 0;
+        Vector3 ahead = a.pos + to * .7f;
+        if (gap > 0 && gap < lungeReach(d) && w.rayStatic(ahead + Vector3{0, .6f, 0}, ahead - Vector3{0, 1.1f, 0})) {
+            leap = std::min(gap / .13f, 3.4f + 2.4f * lungeReach(d)) * legs;
+            const float along = dot(wish, to);
+            if (along < leap) wish += to * (leap - along);
+        } else if (gap < -.15f) {                        // near enough: do not run into him
+            const float along = dot(wish, to);
+            if (along > 0) wish -= to * (along * .8f);
+        }
+    } else if (s.swing > .5f && ableStep && mv.y >= 0) wish += f * (.45f * s.swing * (.6f + s.power));
+    float acc = s.grounded ? (crawling ? 8.f : leap > 0 ? 60.f : length(wish) > length(c.hv) ? 24.f : 30.f) : 5.f;
     if (s.dodge > 0) { s.dodge -= dt; acc = 0; if (s.dodge <= 0) c.hv = limit(c.hv, s.moveSpeed); }
     Vector3 old = c.hv;
     c.hv = towards(c.hv, wish, acc * dt);
@@ -263,7 +314,7 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     s.twistHip += (tw * .5f - s.twistHip) * ease(dt, 17 * hold);
     s.twistChest += (tw - s.twistChest) * ease(dt, (11 + 5 * s.power) * hold);
 
-    Vector3 lean = accel * .011f + flat(s.vel) * (.014f + .003f * length(flat(s.vel))) + s.push * .055f + f * (.05f * s.swing);
+    Vector3 lean = accel * .011f + flat(s.vel) * (.014f + .003f * length(flat(s.vel))) + s.push * .055f + f * ((s.aimed ? .13f : .05f) * s.swing);
     if (s.dodge > 0) lean += normalize(c.hv, f) * .28f;
     if (s.stumble > 0) lean += Vector3{sinf(s.time * 9 + a.id), 0, cosf(s.time * 7)} * (.12f * saturate(s.stumble * 2));
     s.lean += (limit(lean, .42f) - s.lean) * ease(dt, 9);
@@ -391,6 +442,7 @@ void SimWorld::Impl::aimAndShoot(Actor& a, Act& c, float dt, uint16_t pressed) {
         }
         aim = normalize(hit - from, look);
         if (dot(aim, look) < .6f) aim = look;
+        if (s.aimed && s.mark && !ranged && !thrown) aim = normalize(a.pos + s.stabAt - from, look);
     }
     s.aim = normalize(s.aim + (aim - s.aim) * ease(dt, 30), look);
     auto* slot = a.player >= 0 ? &w.st.run.players[a.player] : nullptr;
@@ -562,7 +614,7 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
         }
         Vector3 ax = cross(dir, next); float sn = length(ax), err = atan2f(sn, dot(dir, next));
         ax = sn > 1e-4f ? ax / sn : e.x.dir({0, 0, 1});
-        const float alpha = ft.torque * str / ft.inertia, total = err + extra;
+        const float alpha = ft.torque * str / ft.inertia, total = err + extra + (s.path.size() > 1 ? s.pathLeft : 0);
         // heavy heads are let go a little too late to stop on the spot: follow-through
         const float brake = 1.0f + .45f * saturate((ft.inertia - .4f) / 2.5f);
         float spin = std::min({ft.maxSpin, sqrtf(2 * alpha * brake * total), 24 * total});
@@ -612,6 +664,18 @@ void SimWorld::Impl::drive(float dt) {
         }
         if (s.knock > 0 || (!a.alive && c.lastStand <= 0)) { c.hasTarget = false; continue; }
         PoseInput in{&a, &s, a.pos, s.vel, w.st.weapon(a.weapon[0]), w.st.weapon(a.weapon[1])};
+        if (s.path.size() > 1) if (auto* e = w.st.weapon(a.weapon[0] ? a.weapon[0] : a.weapon[1])) {
+            // the blade goes along the line that was drawn: the next stretch comes when the weapon is close to this one
+            const Vector3 dir = e->x.dir({0, 1, 0});
+            size_t k = 0; s.pathWait += dt;
+            while (k + 1 < s.path.size() && k < 6) {
+                a.blade = s.path[k];
+                if (s.pathWait < .25f && dot(dir, weaponTarget(in, a.weapon[0] ? 0 : 1).dir({0, 1, 0})) < .80f) break;
+                k++; if (s.pathWait >= .25f) break;
+            }
+            if (k) { s.path.erase(s.path.begin(), s.path.begin() + k); if (s.pathWait < .25f) s.pathWait = 0; }
+            a.blade = s.path[0];
+        } else s.pathWait = 0;
         for (int h = 0; h < 2; h++) if (auto* e = w.st.weapon(a.weapon[h])) driveWeapon(a, c, *e, weaponTarget(in, h), h, dt);
 
         Xform t[PART_COUNT];

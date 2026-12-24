@@ -22,7 +22,12 @@
   input { width: 16rem; max-width: 100%; padding: .4em .6em; font: inherit; color: inherit; text-align: center; background: #f7eeda; border: 2px solid var(--blekk); border-radius: 0; }
   button { margin-top: 1.2em; padding: .5em 1.8em; font: inherit; font-weight: 700; font-size: 1.25rem; color: var(--papir); background: var(--blekk); border: 2px solid var(--blekk); cursor: pointer; }
   button:hover:not(:disabled) { background: var(--blod); border-color: var(--blod); }
-  button:disabled { color: var(--blekk); background: linear-gradient(#d3bd97, #d3bd97) 0 / var(--del, 0%) 100% no-repeat; cursor: default; }
+  #handling { display: grid; justify-items: center; align-items: center; min-height: 9.2rem; margin-top: 1em; }
+  #handling > * { grid-area: 1 / 1; margin: 0; }
+  #lasting { width: 100%; }
+  #lasting svg { display: block; width: 100%; height: auto; }
+  #prosent { font-weight: 900; font-size: 2.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  #hva { font-style: italic; }
   :focus-visible { outline: 3px solid var(--blod); outline-offset: 3px; }
   a { color: inherit; }
   .liten { font-size: .9rem; font-style: italic; }
@@ -38,12 +43,26 @@
 <div id="forside">
   <main>
     <h1>RØDSNITT</h1>
-    <p id="ingress">Sverdkamp i blekk og blod. Du svinger klingen med musa, og kuttet går der eggen går.</p>
+    <p id="ingress">Sverdkamp i blekk og blod. Du sikter og hogger med musa, og kuttet går der eggen går.</p>
     <p id="invitert" hidden>Du er invitert til rom <span id="kode"></span></p>
     <form id="skjema">
       <label for="navn" id="navnlapp" hidden>Hva heter du?</label>
       <input id="navn" maxlength="20" autocomplete="nickname" spellcheck="false" hidden>
-      <div><button id="start" disabled>Henter spillet</button></div>
+      <div id="handling">
+        <div id="lasting" role="progressbar" aria-label="Laster spillet" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <svg viewBox="0 0 600 56" aria-hidden="true">
+            <clipPath id="del"><rect id="fyll" x="130" y="0" width="0" height="56"/></clipPath>
+            <path d="M130 19H556L592 28L556 37H130Z" fill="#f7eeda" stroke="#181210" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M130 19H556L592 28L556 37H130Z" fill="#9c0a0c" clip-path="url(#del)"/>
+            <path d="M136 28H520" stroke="#181210" stroke-width="1.6"/>
+            <path d="M118 3h12v50h-12zM42 21h76v14H42z" fill="#181210"/><circle cx="29" cy="28" r="14" fill="#181210"/>
+            <path d="M54 21l-6 14M68 21l-6 14M82 21l-6 14M96 21l-6 14M110 21l-6 14" stroke="#ecdfc4" stroke-width="2"/>
+          </svg>
+          <div id="prosent">0 %</div>
+          <div id="hva">Henter spillet</div>
+        </div>
+        <button id="start" disabled hidden>Start</button>
+      </div>
     </form>
     <p class="liten" id="merknad">Du trenger mus og tastatur. Spillet er grovt, med blod og avhogde lemmer.</p>
     <p class="liten"><a href="lisenser.txt">Lisenser</a></p>
@@ -55,6 +74,7 @@
   const $ = (id) => document.getElementById(id), start = $('start'), local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const room = (/^#rom=([a-z0-9]{5})$/i.exec(location.hash) || [])[1];
   const stop = (text) => { $('merknad').textContent = text; $('merknad').className = ''; $('skjema').hidden = true; };
+  $('skjema').addEventListener('submit', (e) => e.preventDefault());
   if (room) {
     $('kode').textContent = room.toUpperCase(); $('invitert').hidden = $('navn').hidden = $('navnlapp').hidden = false; $('ingress').hidden = true;
     try { const m = /^name=(.*)$/m.exec(localStorage.getItem('roedsnitt:roedsnitt.ini') || ''); if (m) $('navn').value = m[1]; } catch (e) { }
@@ -67,31 +87,63 @@
   if (!('requestPointerLock' in Element.prototype) || !matchMedia('(any-pointer: fine)').matches)
     $('merknad').textContent = 'Spillet styres med mus og tastatur, så åpne denne siden på en datamaskin.';
 
+  // ---- the bar: half of it is the download, the rest is what the game itself does before it can be played
+  const sizes = { js: @RS_SIZE_JS@, wasm: @RS_SIZE_WASM@, peer: @RS_SIZE_PEER@ }, got = { js: 0, wasm: 0, peer: 0 };
+  let shown = 0, reached = 0, limit = 50;
+  const tell = (percent, next, text) => { reached = Math.max(reached, percent); limit = Math.max(next, reached); if (text) $('hva').textContent = text; };
+  const fetched = (k, n) => { got[k] = Math.min(sizes[k], n); tell(50 * (got.js + got.wasm + got.peer) / (sizes.js + sizes.wasm + sizes.peer), 50); };
+  const draw = (p) => {
+    const n = Math.floor(p);
+    $('fyll').setAttribute('width', 462 * p / 100); $('prosent').textContent = n + ' %'; $('lasting').setAttribute('aria-valuenow', n);
+  };
+  // Where a step cannot say how far it has come, the bar keeps creeping, but never past the end of that step.
+  const bar = setInterval(() => { shown += Math.max((reached - shown) * .35, (limit - shown) * .004); draw(Math.min(shown, 99)); }, 50);
+
+  const url = 'roedsnitt.wasm' + version, begun = fetch(url);        // right away, next to the scripts
+  begun.catch(() => { });
   async function wasm(imports, done) {
-    const r = await fetch('roedsnitt.wasm' + version);
+    const r = await begun;
     if (!r.ok) throw new Error('roedsnitt.wasm: ' + r.status);
-    const total = +r.headers.get('Content-Length') || 0, zipped = r.headers.get('Content-Encoding'); let got = 0;
-    const counted = r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) start.style.setProperty('--del', Math.min(100, 100 * got / (zipped ? total * 3 : total)) + '%'); to.enqueue(c); } }));
+    let n = 0;
+    const counted = r.body.pipeThrough(new TransformStream({
+      transform(c, to) { fetched('wasm', n += c.length); to.enqueue(c); },
+      flush() { tell(50, 62, 'Sliper klingen'); },
+    }));
     const { instance, module } = await WebAssembly.instantiateStreaming(new Response(counted, { headers: { 'Content-Type': 'application/wasm' } }), imports);
     done(instance, module);
   }
-  const failed = (e) => { console.error(e); stop('Klarte ikke å hente spillet. Last siden på nytt, eller prøv en nyere nettleser.'); };
-  const load = (src, then) => { const js = document.createElement('script'); js.src = src + version; js.onerror = failed; js.onload = then; document.head.append(js); };
-  load('peerjs.min.js', () => load('roedsnitt.js', () => {
-    window.roedsnitt({ canvas: $('canvas'), version, instantiateWasm: (i, d) => { wasm(i, d).catch(failed); return {}; } }).then((game) => {
-      window.spill = game;
-      start.disabled = false; start.textContent = room ? 'Bli med' : 'Start'; if (!room) start.focus();
-      const go = (e) => {
-        if (e) e.preventDefault();
-        const side = game.RSSide, args = local ? new URLSearchParams(location.search).getAll('arg') : [];
-        if (room) { side.start[0] = room.toUpperCase(); side.start[1] = $('navn').value.trim(); history.replaceState(null, '', location.pathname + location.search); }
-        try { side.audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (x) { }
-        $('forside').hidden = true; $('canvas').focus();
-        try { game.callMain(args); } catch (x) { $('forside').hidden = false; failed(x); }
+  const failed = (e) => { clearInterval(bar); console.error(e); stop('Klarte ikke å hente spillet. Last siden på nytt, eller prøv en nyere nettleser.'); };
+  const load = (src, part) => new Promise((done, fail) => {
+    const js = document.createElement('script'); js.src = src + version; js.async = false; js.onerror = () => fail(new Error(src));
+    js.onload = () => { fetched(part, sizes[part]); done(); }; document.head.append(js);
+  });
+  (async () => {
+    await Promise.all([load('peerjs.min.js', 'peer'), load('roedsnitt.js', 'js')]);
+    const game = await new Promise((done, fail) => {
+      window.roedsnitt({ canvas: $('canvas'), version, instantiateWasm: (i, d) => { wasm(i, d).catch(fail); return {}; } }).then(done, fail);
+    });
+    window.spill = game;
+    const side = game.RSSide;
+    try { side.audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (e) { }     // silent until Start is pressed
+    await new Promise((done, fail) => {
+      side.progress = (p, next, text) => {
+        tell(62 + 38 * p, 62 + 38 * next, text);
+        draw(Math.min(shown = Math.max(shown, reached), 99));     // at once: the next step may keep the page busy for a while
+        if (p >= 1) done();
       };
-      $('skjema').addEventListener('submit', go);
-    }, failed);
-  }));
+      side.failed = fail;
+      if (game.callMain(local ? new URLSearchParams(location.search).getAll('arg') : [])) fail(new Error('main'));
+    });
+    clearInterval(bar); draw(100); $('hva').textContent = 'Klart';
+    await new Promise((done) => setTimeout(done, 250));
+    $('lasting').hidden = true; start.hidden = start.disabled = false; start.textContent = room ? 'Bli med' : 'Start'; if (!room) start.focus();
+    $('skjema').addEventListener('submit', () => {
+      if (room) { side.start[0] = room.toUpperCase(); side.start[1] = $('navn').value.trim(); history.replaceState(null, '', location.pathname + location.search); }
+      side.audio?.resume();
+      $('forside').hidden = true; $('canvas').focus();
+      try { game._rs_start(); } catch (x) { $('forside').hidden = false; failed(x); }
+    });
+  })().catch(failed);
 })();
 </script>
 </body>

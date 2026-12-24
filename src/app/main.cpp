@@ -72,12 +72,13 @@ public:
     bool advance(float dt, bool active);   // input, network and simulation; false while there is no game state to show
 #ifdef __EMSCRIPTEN__
     void hiddenFrame();
+    void begin();
     void leave() { s.reset(); }      // the page is closing: say goodbye to the others
 #endif
 private:
     void applySettings();
     void start(int mode);
-    void drawGame(float dt, UiContext& uc);
+    void drawGame(float dt, UiContext& uc, bool loud = true);
     float frameTime();
     Options opt;
     const bool shooting;
@@ -91,6 +92,8 @@ private:
     double last = web::now(); bool held = false;
     float slowT = 0, slowN = 0, autoScale = 1;
     void tuneScale(float dt);
+    void load();
+    int step = 0; bool loaded = false, begun = false;
 #endif
     uint32_t arenaKey = ~0u; float menuT = 0, alpha = 1; size_t shot = 0;
     bool full = false, frozen = false, quit = false;
@@ -119,15 +122,12 @@ bool App::init() {
     cfg = dir + "roedsnitt.ini"; prof = dir + "roedsnitt.profil";
     if (!shooting) { loadSettings(set, cfg); if (!opt.bot) loadProfile(prof); }
     if (opt.quality >= 0) set.quality = std::clamp(opt.quality, 0, 2);
+#ifndef __EMSCRIPTEN__               // a browser does the rest a piece at a time, see load()
     renderer = std::make_unique<Renderer>(); gore = std::make_unique<Gore>(); audio = std::make_unique<Audio>(); ui = std::make_unique<Ui>();
     applySettings();
-#ifdef __EMSCRIPTEN__
-    renderer->ready();               // the shaders compile behind the menu
-    if (std::string n = web::startName(); !n.empty()) { set.name = n; saveSettings(set, cfg); web::store(cfg); }
-    if (std::string r = web::startRoom(); !r.empty()) { opt.mode = 4; opt.ip = r; }
-#endif
     if (opt.ui >= 0) uiDebugPage(*ui, opt.ui);
     else if (opt.mode) start(opt.mode);
+#endif
     return true;
 }
 App::~App() {
@@ -179,6 +179,41 @@ void App::start(int mode) {
 }
 
 #ifdef __EMSCRIPTEN__
+// Everything slow happens behind the front page, one piece per frame so that the bar there can move.
+void App::load() {
+    auto tell = [](float at, float next, const char* what) { web::progress(at, next, what); };
+    switch (step) {
+        case 0: tell(0, .08f, "Finner fram pensler og blekk"); break;
+        case 1: renderer = std::make_unique<Renderer>(); gore = std::make_unique<Gore>(); break;
+        case 2: audio = std::make_unique<Audio>(); ui = std::make_unique<Ui>(); applySettings(); break;
+        case 3: {
+            const float p = renderer->progress();
+            tell(.08f + .52f * p, .60f, "Skjærer trykkplatene");
+            if (p < 1) return;               // the browser compiles the shaders in its own time
+            break;
+        }
+        case 4: tell(.60f, .72f, "Raker sanden på arenaen"); break;
+        case 5: start(1); s->host->tick(); arenaKey = s->st().run.arena * 7919u + s->st().run.seed; renderer->loadArena(s->st().run.arena, s->st().run.seed); break;
+        case 6: tell(.72f, .9f, "Slipper inn publikum"); break;
+        case 7: case 8: {                    // the first pictures are the slowest, so nobody has to watch them
+            UiContext uc; BeginDrawing(); drawGame(1 / 60.f, uc, false); EndDrawing();
+            tell(step == 7 ? .92f : .97f, 1, "Slipper inn publikum"); break;
+        }
+        default:
+            s.reset(); arenaKey = ~0u; gore = std::make_unique<Gore>(); applySettings();
+            loaded = true; tell(1, 1, "Klart");
+    }
+    step++;
+}
+// The player pressed Start on the page.
+void App::begin() {
+    if (!loaded || begun) return;
+    begun = true; last = web::now(); menuT = 0;
+    if (std::string n = web::startName(); !n.empty()) { set.name = n; saveSettings(set, cfg); web::store(cfg); }
+    if (std::string r = web::startRoom(); !r.empty()) { opt.mode = 4; opt.ip = r; }
+    if (opt.ui >= 0) uiDebugPage(*ui, opt.ui);
+    else if (opt.mode) start(opt.mode);
+}
 float App::frameTime() { double t = web::now(); float dt = (float)std::clamp(t - last, 0., .05); last = t; return dt; }
 void App::hiddenFrame() {            // nobody is looking, but the others in the room play on
     float dt = frameTime();
@@ -209,7 +244,7 @@ bool App::advance(float dt, bool active) {
     frozen = s->host && !s->server && ui->paused();
     for (size_t k = 0; k < s->local.size(); k++) {
         LocalPlayer& lp = s->local[k];
-        Intent in = lp.gather(set, active, dt);
+        Intent in = lp.gather(set, st, active, dt);
         if (opt.bot) { in = botPlay(s->bots[k], st, st.run.players[lp.slot].actor, dt * st.timeScale); lp.yaw = in.yaw; lp.pitch = in.pitch; }
         if (s->client) s->client->input(in); else s->host->input(lp.slot, in);
     }
@@ -229,7 +264,7 @@ bool App::advance(float dt, bool active) {
     s->clock += dt;
     return true;
 }
-void App::drawGame(float dt, UiContext& uc) {
+void App::drawGame(float dt, UiContext& uc, bool loud) {
     GameState& st = s->st();
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     if (s->client) uc.ping = s->client->ping();
@@ -251,7 +286,7 @@ void App::drawGame(float dt, UiContext& uc) {
         uc.pads.push_back(s->local[k].gamepad);
     }
     gore->update(st, frozen ? 0 : dt * st.timeScale);
-    audio->update(st, ears, forwards, dt);
+    if (loud) audio->update(st, ears, forwards, dt);
     FrameInput fi{&st, alpha, menuT, dt, &gore->extra, &gore->drops, &gore->newDecals, {}};
     for (int k = 0; k < MAX_PLAYERS; k++) fi.hurt[k] = hurtLevel(s->hurt[k], st.actor(st.run.players[k].actor), dt);
     renderer->draw(fi, views);
@@ -259,6 +294,10 @@ void App::drawGame(float dt, UiContext& uc) {
 }
 
 bool App::frame() {
+#ifdef __EMSCRIPTEN__
+    if (!loaded) load();
+    if (!begun) return true;
+#endif
     float dt = frameTime();
     if (shooting) dt = 1 / 30.f;       // fixed step so that screenshots are reproducible
     menuT += dt;
@@ -339,6 +378,7 @@ bool App::frame() {
 #ifdef __EMSCRIPTEN__
 static App* app = nullptr;           // lives as long as the page
 extern "C" EMSCRIPTEN_KEEPALIVE void rs_hidden_frame() { if (app) app->hiddenFrame(); }
+extern "C" EMSCRIPTEN_KEEPALIVE void rs_start() { if (app) app->begin(); }
 extern "C" EMSCRIPTEN_KEEPALIVE void rs_leave() { if (app) app->leave(); }
 int main(int argc, char** argv) {
     app = new App(parse(argc, argv));

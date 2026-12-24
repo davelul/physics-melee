@@ -38,7 +38,7 @@ const std::vector<WeaponDef>& weaponDefs() {
         {5, "Slakterkniv", "Bred, tung og aldri skikkelig vasket.", WC_DAGGER, .7f, .4f, .17f, false, M_IRON,
             edge1(.05f, .08f, .39f, 1.3f), 1.25f, 1, 16, 0, 0, 0, DAG_CLEAVER},
         {6, "Sylen", "Én dråpe blod utenpå. Resten renner innover.", WC_DAGGER, .3f, .42f, .02f, false, M_STEEL,
-            tip(.42f, 2.f, .3f), 1.55f, 2, 32, 0, 0, 0, DAG_NEEDLE},
+            tip(.42f, 1.6f, .3f), 1.55f, 2, 32, 0, 0, 0, DAG_NEEDLE, ST_BLEED},
 
         // ---- one-handed swords
         {7, "Våpensverd", "En ridders følgesvenn. Ridderen fulgte ikke med.", WC_SWORD1H, 1.1f, .9f, .11f, false, M_STEEL,
@@ -274,7 +274,7 @@ const std::vector<RelicDef>& relicDefs() {
         {RL_IRON_BOOTS, "Jernskodd støvel", "Sparkene dine slår folk overende og langt av gårde.", 0, 2},
         {RL_THORNS, "Piggmansjett", "Den som skader deg på kloss hold, blir stukket tilbake.", 0, 3},
         {RL_RATTLE_BONES, "Skrangleknokler", "Brekker du et bein, går eieren i bakken.", 0, 1},
-        {RL_BLOOD_THIRST, "Blodtørst", "Hvert drap gir deg 4 % blod.", 0, 4},
+        {RL_BLOOD_THIRST, "Blodtørst", "Hvert drap gir deg 4 % mer blod.", 0, 4},
         {RL_PICKPOCKET, "Lommetyvens hanske", "Bytte triller til deg av seg selv, og blir liggende lenger.", 0, 2},
         {RL_OILED_STEEL, "Hvalolje", "Våpnene slites halvparten så fort.", 0, 2},
 

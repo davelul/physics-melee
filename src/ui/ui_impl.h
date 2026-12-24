@@ -26,7 +26,7 @@ struct HitMark { float ang, t, mag; };
 struct ViewHud {
     std::deque<V2> trail;
     std::vector<Stamp> stamps; std::vector<HitMark> hits;
-    int combo = 0; float comboPop = 0, goldPop = 0; int gold = -1; float hitPop = 0; uint8_t slot = 255; float slotT = 0;
+    int combo = 0; float comboPop = 0, goldPop = 0; int gold = -1; float hitPop = 0, near = 0, sure = 0; uint8_t slot = 255; float slotT = 0;
     float bloodShown = 1, staminaShown = 1;
     int cls = 0; bool practise = false;           // lobby
     int offerFocus = 0; float buyFlash[16]{};
@@ -101,7 +101,7 @@ struct Ui::Impl {
     void loadout(Pane& p, Rectangle r, int slot, bool sell);
     void relicRow(const Dc& d, V2 at, float w, const std::vector<uint16_t>& relics, float size, bool right, Pane* tip = nullptr);
     void readyRow(const Dc& d, V2 at, float w);
-    void drawHud(const Dc& d, int view, const ViewCam& vc);
+    void drawHud(const Dc& d, int view, const ViewCam& vc); void drawDial(const Dc& d, int view, const ViewCam& vc);
     void banner(const Dc& d);
     void events(const GameState& st);
     void stamp(int view, const std::string& w);

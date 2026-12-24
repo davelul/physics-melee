@@ -1,5 +1,8 @@
 #include "app/input.h"
 #include "rogue/items.h"
+#include "sim/ai_motion.h"
+#include "sim/mark.h"
+#include "sim/pose.h"
 #include "sim/world.h"
 #include "world/arena.h"
 #ifdef __EMSCRIPTEN__
@@ -28,17 +31,30 @@ Vector2 stick(int pad, int ax, int ay) {             // round dead zone, gentle 
 }
 }  // namespace
 
-Intent LocalPlayer::gather(const Settings& s, bool active, float dt) {
+Intent LocalPlayer::gather(const Settings& s, const GameState& st, bool active, float dt) {
     Intent in;
     shakeMul = s.shake;
     dt = std::max(dt, 1e-4f);
     if (!active) skip = 2;                           // the cursor jumps when it is captured again
+    uint16_t raw = 0;                                // what is really pressed
     auto b = [&](bool on, Button k) { if (on) in.buttons |= k; };
     const float inv = s.invertY ? -1.f : 1.f;
+    // ---- what the hand needs to know about the fight ----
+    const Actor* me = st.actor(st.run.players[std::clamp(slot, 0, MAX_PLAYERS - 1)].actor);
+    const WeaponEntity* we = me ? st.weapon(me->weapon[0] ? me->weapon[0] : me->weapon[1]) : nullptr;
+    const WeaponDef& wd = weaponDef(we ? we->def : 0);
+    const bool melee = we && !isRanged(wd) && wd.cls != WC_THROWN, simple = s.style == 0;
+    if (melee) {
+        const BladeMark m = bladeMark(st, *me, yaw, pitch);
+        hand.heft = swingMass(wd); hand.thrusty = stabs(wd, m.actor ? m.dist : 9); hand.low = m.low;
+        hand.off = [&st, me](float y, float p) { return bladeMark(st, *me, y, p).off; };
+        hand.lock = lockOn(st, *me, yaw, &hand.lockYaw);
+    }
+    hand.lookSens = s.mouseSens; hand.bladeSens = s.bladeSens; hand.invert = s.invertY;
+    hand.zoom = aiming ? .55f : 1; hand.yaw = yaw; hand.pitch = pitch; hand.blade = blade;
     if (active && gamepad < 0) {
         Vector2 d = mouseDelta();
         if (skip > 0) { skip--; d = {}; }
-        d.y *= inv;
         in.move = {(float)IsKeyDown(KEY_D) - IsKeyDown(KEY_A), (float)IsKeyDown(KEY_W) - IsKeyDown(KEY_S)};
         b(IsMouseButtonDown(MOUSE_BUTTON_LEFT), B_ATTACK); b(IsMouseButtonDown(MOUSE_BUTTON_RIGHT), B_BLOCK);
         b(IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_SIDE) || IsKeyDown(KEY_F), B_THRUST);
@@ -49,13 +65,14 @@ Intent LocalPlayer::gather(const Settings& s, bool active, float dt) {
         if (GetMouseWheelMove() != 0) held = .08f;
         if (held > 0) { held -= dt; in.buttons |= B_THRUST; }
 
+        raw = in.buttons;
         const float px = Vector2Length(d);
         speed += (px / dt - speed) * ease(dt, 28);
-        if (dead || ranged || IsKeyDown(KEY_LEFT_ALT)) {         // the mouse only looks
-            const float k = .0018f * s.mouseSens * (aiming ? .55f : 1.f);
-            yaw -= d.x * k; pitch -= d.y * k;
-            blade = Vector2Lerp(blade, GUARD, ease(dt, 3));
+        hand.looking = dead || !melee || IsKeyDown(KEY_LEFT_ALT);
+        if (simple || hand.looking) {
+            hand.step(d, in, dt); yaw = hand.yaw; pitch = hand.pitch; blade = hand.blade;
         } else {
+            d.y *= inv;
             // A flick belongs to the blade, a slow drag mostly to the eyes. At the rim the camera takes what is left over.
             const float w = ramp(speed, 200, 1500), gain = BLADE * s.bladeSens * (.55f + .45f * w);
             Vector2 nb = blade + Vector2{d.x, -d.y} * gain, over{};
@@ -77,7 +94,7 @@ Intent LocalPlayer::gather(const Settings& s, bool active, float dt) {
     } else if (active && IsGamepadAvailable(gamepad)) {
         const int g = gamepad;
         in.move = stick(g, GAMEPAD_AXIS_LEFT_X, GAMEPAD_AXIS_LEFT_Y); in.move.y = -in.move.y;
-        Vector2 st = stick(g, GAMEPAD_AXIS_RIGHT_X, GAMEPAD_AXIS_RIGHT_Y); st.y *= inv;
+        Vector2 rs = stick(g, GAMEPAD_AXIS_RIGHT_X, GAMEPAD_AXIS_RIGHT_Y); rs.y *= inv;
         auto down = [&](int k) { return IsGamepadButtonDown(g, k); };
         b(down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1), B_THRUST); b(GetGamepadAxisMovement(g, GAMEPAD_AXIS_RIGHT_TRIGGER) > .0f || down(GAMEPAD_BUTTON_RIGHT_TRIGGER_2), B_ATTACK);
         b(GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_TRIGGER) > .0f || down(GAMEPAD_BUTTON_LEFT_TRIGGER_2), B_BLOCK);
@@ -85,22 +102,30 @@ Intent LocalPlayer::gather(const Settings& s, bool active, float dt) {
         b(down(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), B_INTERACT); b(down(GAMEPAD_BUTTON_RIGHT_FACE_UP) || down(GAMEPAD_BUTTON_RIGHT_THUMB), B_KICK);
         b(down(GAMEPAD_BUTTON_LEFT_FACE_LEFT), B_SLOT1); b(down(GAMEPAD_BUTTON_LEFT_FACE_UP), B_SLOT2); b(down(GAMEPAD_BUTTON_LEFT_FACE_RIGHT), B_SLOT3);
         b(down(GAMEPAD_BUTTON_LEFT_FACE_DOWN), B_DROP);
-        const float l = Vector2Length(st);
+        const float l = Vector2Length(rs);
+        raw = in.buttons;
+        // the trigger alone swings once through the crosshair; with the stick it follows the thumb
+        if (simple && melee && !dead && l < .3f && (raw & ~last & B_ATTACK) && !(raw & B_BLOCK)) hand.strike({});
         if (dead || ranged || down(GAMEPAD_BUTTON_LEFT_TRIGGER_1)) {     // the stick is the eyes
             const float k = 3.1f * s.mouseSens * (.35f + .65f * l) * (aiming ? .45f : 1.f) * dt;
-            yaw -= st.x * k; pitch -= st.y * k * .7f; held = 0;
+            yaw -= rs.x * k; pitch -= rs.y * k * .7f; held = 0;
             blade = Vector2Lerp(blade, GUARD, ease(dt, 6));
+        } else if (melee && (hand.stabbing(in, dt) || hand.run(in, dt))) {
+            blade = hand.blade;
+            if (lock) yaw += wrapAngle(lockYaw - yaw) * ease(dt, 5);
         } else {                                                          // the stick is the blade
-            Vector2 to = l > .02f ? Vector2{st.x, -st.y} : GUARD;
+            Vector2 to = l > .02f ? Vector2{rs.x, -rs.y} : GUARD;
             blade = Vector2Lerp(blade, to, ease(dt, l > .02f ? 26.f * s.bladeSens : 4.f));
-            held = fabsf(st.x) > .75f ? held + dt : 0;                    // pushed and kept there: turn
-            yaw -= st.x * 2.4f * s.mouseSens * ramp(held, .22f, .55f) * dt;
+            held = fabsf(rs.x) > .75f ? held + dt : 0;                    // pushed and kept there: turn
+            yaw -= rs.x * 2.4f * s.mouseSens * ramp(held, .22f, .55f) * dt;
             pitch += (-.10f - pitch) * ease(dt, .8f);
             if (lock && held < .3f) yaw += wrapAngle(lockYaw - yaw) * ease(dt, l > .1f || (in.buttons & (B_ATTACK | B_BLOCK | B_THRUST)) ? 5.f : 1.8f);
         }
     }
-    if (dead && (in.buttons & ~last & (B_ATTACK | B_JUMP))) next = true;
-    last = in.buttons;
+    if (dead && (raw & ~last & (B_ATTACK | B_JUMP))) next = true;
+    last = raw;
+    hand.off = nullptr;                              // it knew this frame's state only
+    if (melee && !dead) in.buttons |= B_AIMED; else in.buttons &= ~B_AIMED;
     yaw = wrapAngle(yaw); pitch = std::clamp(pitch, -1.15f, .95f);
     if (Vector2Length(in.move) > 1) in.move = Vector2Normalize(in.move);
     in.yaw = yaw; in.pitch = pitch; in.blade = blade;

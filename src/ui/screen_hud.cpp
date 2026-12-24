@@ -1,4 +1,6 @@
 #include <cstring>
+#include "sim/mark.h"
+#include "sim/pose.h"
 #include "ui/ui_impl.h"
 static bool alone(const GameState& st) { int n = 0; for (auto& p : st.run.players) n += p.connected; return n < 2; }
 using namespace ui;
@@ -83,14 +85,11 @@ void Ui::Impl::relicRow(const Dc& d, V2 at, float w, const std::vector<uint16_t>
         if (tip && tip->mouse && Vector2Distance(tip->m, p) < size / 2) { auto t = itemText(IK_RELIC, id); auto ls = wrap(F_ITALIC, (float)d.fpx(18), t.desc, 280 * d.S); Rectangle b{std::clamp(p.x - 160, 10.f, d.W - 330), p.y - size * .7f - 62 - ls.size() * 23.f, 320, 56 + ls.size() * 23.f}; d.sheet(b, 12); d.text(F_BLACK, 24, {b.x + 20, b.y + 32}, t.name); d.para(F_ITALIC, 18, {b.x + 20, b.y + 56}, 280, t.desc); }
     }
 }
-void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
-    const GameState& st = *c->st; const RunState& r = st.run; int slot = vc.player; if (slot < 0 || slot >= MAX_PLAYERS) return;
-    const PlayerSlot& me = r.players[slot]; const Actor* a = st.actor(me.actor); auto& v = hud[view]; float dt = g.dt; const float W = d.W, H = d.H; bool narrow = W < 1150;
+// The crosshair, and around it a small dial that mirrors the blade.
+void Ui::Impl::drawDial(const Dc& d, int view, const ViewCam& vc) {
+    const GameState& st = *c->st; if (vc.player < 0 || vc.player >= MAX_PLAYERS) return;
+    const PlayerSlot& me = st.run.players[vc.player]; const Actor* a = st.actor(me.actor); auto& v = hud[view]; const float dt = g.dt, W = d.W, H = d.H;
     const WeaponEntity* w0 = a ? st.weapon(a->weapon[0]) : nullptr; const WeaponEntity* w1 = a ? st.weapon(a->weapon[1]) : nullptr;
-    // ---- directions of incoming harm
-    for (auto& h : v.hits) { h.t += dt; float k = 1 - h.t / 1.1f; if (k <= 0) continue; float rr = 150; Pts p; for (int i = 0; i <= 12; i++) { float q = h.ang + (i / 12.f - .5f) * (.5f + .4f * h.mag) - PI / 2, j = rr + (i % 3) * 3; p.push_back({W / 2 + cosf(q) * j, H / 2 + sinf(q) * j}); } d.curve(p, 15 + 14 * h.mag, alpha(BLOOD, k), 0, 0); }
-    std::erase_if(v.hits, [](auto& h) { return h.t > 1.1f; });
-    // ---- the blade: a small dial that mirrors the mouse
     if (a && a->alive && !(a->status & ST_DOWN)) {
         V2 o{W / 2, H / 2}; bool bow = w0 && (weaponDef(w0->def).cls == WC_BOW || weaponDef(w0->def).cls == WC_CROSSBOW || weaponDef(w0->def).cls == WC_THROWN);
         v.hitPop = std::max(0.f, v.hitPop - dt * 5);
@@ -103,11 +102,32 @@ void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
             const float R = 27; V2 b{a->blade.x * R, -a->blade.y * R};
             v.trail.push_front(b); while (v.trail.size() > 12) v.trail.pop_back();
             float sp = v.trail.size() > 4 ? Vector2Distance(v.trail[0], v.trail[4]) / R : 0;
-            d.ring(o, R, 2.8f, alpha(PAPER_LT, .32f)); d.ring(o, R, 1.2f, alpha(INK, .34f));
+            // the ring closes when a cut from here would land, step included; with the notches it lands without the step
+            const WeaponEntity* e = w0 ? w0 : w1; float near = 0, sure = 0;
+            if (e && isMelee(weaponDef(e->def))) {
+                const Vector3 look = normalize(vc.cam.target - vc.cam.position); const WeaponDef& wd = weaponDef(e->def);
+                if (const BladeMark m = bladeMark(st, *a, atan2f(look.x, look.z), asinf(std::clamp(look.y, -1.f, 1.f))); m.actor) {
+                    const float r0 = standingReach(*a, wd, m.at.y - a->pos.y) + .05f; near = m.dist < r0 + lungeReach(wd); sure = m.dist < r0;
+                }
+            }
+            v.near += (near - v.near) * std::min(1.f, dt * 16); v.sure += (sure - v.sure) * std::min(1.f, dt * 16);
+            const float R2 = R + 4 * (1 - v.near);
+            d.ring(o, R2, 2.8f + 2.6f * v.near, alpha(PAPER_LT, .32f + .5f * v.near)); d.ring(o, R2, 1.2f + 1.5f * v.near, alpha(INK, .34f + .56f * v.near));
+            if (v.sure > .05f) for (int i = 0; i < 4; i++) { const float q = i * PI / 2 + PI / 4; const V2 u{cosf(q), sinf(q)}; for (int k = 0; k < 2; k++) d.curve({o + u * (R2 + 3), o + u * (R2 + 3 + 9 * v.sure)}, k ? 2.8f : 5.6f, k ? INK : alpha(PAPER_LT, .8f), 3, 1); }
+            d.disc(o, 2.6f, alpha(PAPER_LT, .85f)); d.disc(o, 1.5f, INK);
             if (v.trail.size() > 2 && sp > .05f) { Pts p; for (auto& q : v.trail) p.push_back(o + q); d.curve(p, 5 + 3 * v.hitPop, alpha(v.hitPop > 0 ? BLOOD : INK, .3f + .5f * saturate(sp)), 6, 0); }
             d.disc(o + b, 5.2f, alpha(PAPER_LT, .75f)); d.disc(o + b, 3.5f + 1.5f * v.hitPop, v.hitPop > 0 ? BLOOD : alpha(INK, .85f));
         }
     }
+}
+void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
+    const GameState& st = *c->st; const RunState& r = st.run; int slot = vc.player; if (slot < 0 || slot >= MAX_PLAYERS) return;
+    const PlayerSlot& me = r.players[slot]; const Actor* a = st.actor(me.actor); auto& v = hud[view]; float dt = g.dt; const float W = d.W, H = d.H; bool narrow = W < 1150;
+    const WeaponEntity* w0 = a ? st.weapon(a->weapon[0]) : nullptr; const WeaponEntity* w1 = a ? st.weapon(a->weapon[1]) : nullptr;
+    // ---- directions of incoming harm
+    for (auto& h : v.hits) { h.t += dt; float k = 1 - h.t / 1.1f; if (k <= 0) continue; float rr = 150; Pts p; for (int i = 0; i <= 12; i++) { float q = h.ang + (i / 12.f - .5f) * (.5f + .4f * h.mag) - PI / 2, j = rr + (i % 3) * 3; p.push_back({W / 2 + cosf(q) * j, H / 2 + sinf(q) * j}); } d.curve(p, 15 + 14 * h.mag, alpha(BLOOD, k), 0, 0); }
+    std::erase_if(v.hits, [](auto& h) { return h.t > 1.1f; });
+    drawDial(d, view, vc);
     // ---- comrades
     Vector3 fw = normalize(vc.cam.target - vc.cam.position), rt = normalize(cross(fw, vc.cam.up)), up = cross(rt, fw); float th = tanf(vc.cam.fovy * DEG2RAD / 2), asp = W / H;
     const Actor* helpable = nullptr; float ay = narrow ? 156.f : 120.f;
@@ -233,7 +253,7 @@ void Ui::Impl::drawHud(const Dc& d, int view, const ViewCam& vc) {
     }
     // ---- first steps
     if (r.wave == 1 && r.phase == RP_FIGHT && r.phaseTime > 5.5f && r.phaseTime < 18 && view < 2) {   // after the banner
-        Dc q = d; q.a *= saturate(r.phaseTime - 5.5f) * saturate((18 - r.phaseTime) / 1.5f); std::string t = fake.pad ? "Høyre stikke er klingen. Sving den!" : "Musa er klingen. Sving den!"; float tw = q.textW(F_TEXT, 23, t);
+        Dc q = d; q.a *= saturate(r.phaseTime - 5.5f) * saturate((18 - r.phaseTime) / 1.5f); std::string t = s->style ? (fake.pad ? "Høyre stikke er klingen. Sving den!" : "Musa er klingen. Sving den!") : fake.pad ? "Trykk RT for å hogge der du sikter." : "Klikk for å hogge der du sikter. Dra musa for å velge retning."; float tw = q.textW(F_TEXT, 23, t);
         q.sheet({W / 2 - tw / 2 - 74, H * .24f - 34, tw + 116, 66}, 15); float s = sinf(g.time * 4) * 8; q.emblem(key("mouse", 9), {W / 2 - tw / 2 - 34 + s, H * .24f - 1}, 48, [](Canvas& c2) { drawMouse(c2, -1); }); q.text(F_TEXT, 23, {W / 2 - tw / 2 + 2, H * .24f + 7}, t);
     }
 }

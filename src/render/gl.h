@@ -22,6 +22,8 @@ struct Program {
     // the first use waits for the result. done() tells whether that wait is over (browsers; elsewhere always true).
     void build(const char* name, const std::string& defines, std::initializer_list<const char*> vs, std::initializer_list<const char*> fs);
     bool done() const;
+    bool settled() const { return !pending; }
+    void settle() { if (pending) finish(); }
     void destroy() { if (id) glDeleteProgram(id); id = 0; pending = false; loc.clear(); }
     GLint operator[](const char* n);
     void use() { if (pending) finish(); glUseProgram(id); }

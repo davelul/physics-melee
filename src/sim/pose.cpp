@@ -1,3 +1,4 @@
+#include "sim/mark.h"
 #include "sim/pose.h"
 
 namespace {
@@ -60,6 +61,9 @@ Torso computeTorso(const PoseInput& in) {
     float kick = s.kickT > 0 ? curve(.55f - s.kickT, {{0, 0}, {.18f, 1}, {.36f, 1}, {.55f, 0}}) : 0;
     float dodge = saturate(s.dodge * 8);
     float crouch = (armed ? .070f : .045f) + .035f * run + .03f * s.guard + .02f * act + .09f * std::max(0.f, lunge) + .10f * dodge + s.land + .02f * kick;
+    // an aimed swing at something low brings the shoulders down to it
+    const float stoop = s.aimed && armed ? saturate((.80f * t.k - s.bladeAt.y) / (.6f * t.k)) * act * (1 - s.crawl) : 0;
+    crouch += .30f * stoop;
     // the pelvis is highest at mid-stance when walking, in the flight phase when running
     float bob = .018f * run * cosf(2 * s.gait + (run > .6f ? PI : 0));
     bool lame = s.legScore[0] < 1 || s.legScore[1] < 1;
@@ -68,6 +72,7 @@ Torso computeTorso(const PoseInput& in) {
     Spine stand{.98f - crouch + bob + .003f * br, 0, .03f, .07f + .07f * act - my * .10f * act, (.12f + .012f * br) + .15f * act - my * .26f * act + .05f * s.guard, -a.pitch * .65f + .04f};
     stand.pelvis += .10f * lunge - .32f * kick; stand.belly += .24f * lunge - .30f * kick; stand.chest += .36f * lunge - .18f * kick;
     stand.pelvis += .15f * s.land * 6; stand.chest += .35f * s.land * 6 + .25f * dodge;
+    stand.pelvis += .14f * stoop; stand.belly += .40f * stoop; stand.chest += .52f * stoop;
     bool down = a.status & ST_DOWN;
     float drag = sinf(s.gait * 2);
     Spine belly{.13f / t.k * t.w, .34f, 86 * D, 70 * D, (down ? 66 : 52) * D - .04f * drag, (down ? 40 : 8) * D - a.pitch * .6f};
@@ -107,17 +112,12 @@ Vector3 clearFloor(Vector3 grip, Vector3 dir, float len, float ground) {
     Vector3 h = normalize(Vector3{dir.x, 0, dir.z}, {0, 0, 1});
     return h * sqrtf(1 - y * y) + UP * y;
 }
-float zoneStart(const WeaponDef& d) {
-    float y = d.length;
-    for (auto& z : d.zones) if (z.a.y > .1f) y = std::min(y, std::min(z.a.y, z.b.y));
-    return y;
-}
 // Second hand on a two-handed weapon, metres along the shaft from the first. It slides so both arms can reach.
-float offhandY(const WeaponDef& d, const Xform& x, Vector3 shoulder, float k) {
+float offhandY(const WeaponDef& d, const Xform& x, Vector3 shoulder, float k, float choke) {
     if (d.cls == WC_SWORD2H || d.cls == WC_FLAIL) return d.length > 1.25f ? -.20f : -.13f;
     if (d.cls == WC_CROSSBOW) return std::min(.36f, d.length * .45f);
-    float hi = std::clamp(zoneStart(d) - .12f, .14f, .46f), best = .14f;
-    for (float y = hi; y >= .13f; y -= .04f) if (length(x.apply({0, y, 0}) - shoulder) < .57f * k) { best = y; break; }
+    float hi = std::clamp(headStart(d) - .12f - choke, .14f, .46f) + choke, best = .14f + choke;
+    for (float y = hi; y >= .13f + choke; y -= .04f) if (length(x.apply({0, y, 0}) - shoulder) < .57f * k) { best = y; break; }
     return best;
 }
 }  // namespace
@@ -215,13 +215,25 @@ Xform weaponTarget(const PoseInput& in, int hand) {
 
     float gaz = (hand ? mx : std::clamp(mx + s.handLag, -1.f, 1.f)) * (two ? 50 : 60) * D + (two ? 10 : 14) * D;
     float gel = (-26 + my * (my > 0 ? 74 : 50) + ex * 10) * D + a.pitch * .25f;
-    float ext = (two ? .32f + .22f * ex : .36f + .21f * ex) + .04f * pw;
+    float ext = (two ? .32f + .22f * ex : .36f + (s.aimed ? .26f : .21f) * ex) + .04f * pw;
     if (pole) { gel -= 10 * D * (1 - ex); ext -= .04f; }
-    Vector3 from = two ? lerp(mid, sh, .35f) : sh;
+    Vector3 from = two ? lerp(mid, sh, .35f) : s.aimed ? lerp(mid, sh, 1 - .35f * ex) + f * (.06f * k * ex) : sh;
+    float midAz = 0, midEl = a.pitch * .55f + 2 * D;     // where the middle of a swing points
+    if (s.aimed) {
+        const Vector3 to = in.feet + s.bladeAt;
+        // someone inside the head of a long weapon: draw the hands back
+        const float need = headStart(d) + .10f, room = length(to - from) / k;
+        if (headStart(d) > .3f && d.cls != WC_FLAIL) ext -= std::clamp(ext + need - s.choke - room, 0.f, ext + .10f) * std::max(ex, .5f);
+        const Vector3 g0 = from + A(a.yaw, (two ? 10 : 14) * D, (-26 + ex * 10) * D + a.pitch * .25f) * (ext * k), m = to - g0;
+        const float flat = hypotf(m.x, m.z);
+        midEl = std::clamp(atan2f(m.y, std::max(flat, .25f)), -70 * D, 60 * D);
+        if (flat > .2f) midAz = std::clamp(wrapAngle(a.yaw - atan2f(m.x, m.z)) * sg, -40 * D, 40 * D);
+    }
     Vector3 grip = from + A(chestYaw, gaz, gel) * (ext * k);
     float gEl = (pole ? 14 : two ? 48 : 44) * D, gAz = (pole ? -6 : -14) * D;
-    float az = mx * (102 + 22 * pw) * D + gAz * (1 - ex) * (1 - fabsf(mx));
-    float el = mixf(my * 52 * D + gEl * (1 - .62f * fabsf(mx)), my * 84 * D + a.pitch * .55f + 2 * D, ex);
+    const float out = fabsf(mx);
+    float az = mx * (102 + 22 * pw) * D + gAz * (1 - ex) * (1 - out) + midAz * ex * (1 - out);
+    float el = mixf(my * 52 * D + gEl * (1 - .62f * out), my * 84 * D + midEl * (s.aimed ? 1 - .55f * out : 1.f), ex);
     el = std::clamp(el, -75 * D, 118 * D);
     Vector3 dir = A(a.yaw, az, el);
 
@@ -265,9 +277,9 @@ Xform weaponTarget(const PoseInput& in, int hand) {
     }
     grip = reach(grip, sh, armR);
     grip.y = std::max(grip.y, ground + .10f);
-    dir = clearFloor(grip, dir, d.length, ground);
+    dir = clearFloor(grip, dir, d.length - s.choke, ground);
     // Resting edge: down and forward. While moving, drive() rolls the edge into the swing.
-    return {grip, quatFromUpSide(dir, normalize(f * .6f - UP))};
+    return {grip - dir * s.choke, quatFromUpSide(dir, normalize(f * .6f - UP))};
 }
 
 void computePose(const PoseInput& in, Xform out[PART_COUNT]) {
@@ -338,10 +350,10 @@ void computePose(const PoseInput& in, Xform out[PART_COUNT]) {
         const float handLen = I[ha].joint.y - I[ha].centre.y;
         const WeaponEntity* we = side ? in.right : in.left;
         const WeaponEntity* held = nullptr; float gripY = 0;
-        if (we && !(bow && side)) held = we;
+        if (we && !(bow && side)) { held = we; if (weaponFeel(weaponDef(we->def)).swung && weaponDef(we->def).cls != WC_SHIELD) gripY = s.choke; }
         else if (!side && bow) held = bow;
-        else if (!side && in.right && weaponDef(in.right->def).twoHanded) { held = in.right; gripY = offhandY(weaponDef(in.right->def), in.right->x, sj, k); }
-        else if (side && in.left && weaponDef(in.left->def).twoHanded) { held = in.left; gripY = offhandY(weaponDef(in.left->def), in.left->x, sj, k); }
+        else if (!side && in.right && weaponDef(in.right->def).twoHanded) { held = in.right; gripY = offhandY(weaponDef(in.right->def), in.right->x, sj, k, s.choke); }
+        else if (side && in.left && weaponDef(in.left->def).twoHanded) { held = in.left; gripY = offhandY(weaponDef(in.left->def), in.left->x, sj, k, s.choke); }
         const bool xbow = held && weaponDef(held->def).cls == WC_CROSSBOW;
         Vector3 hand, handUp, along;                     // centre of the fist, thumb-side axis, knuckle direction
         Vector3 elbowDir = UP * -1.f + r * (sg * .30f) - f * .40f;

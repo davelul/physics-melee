@@ -9,12 +9,16 @@ Det eneste som har farge, er blodet og det folk har inni seg.
 
 ## Slik spiller du
 
-**Musa er klingen.** Beveg den, så følger våpenet etter. Farten, vekten og eggen avgjør hva som skjer der bladet treffer.
+**Sikt og klikk.** Våpenet hogger der du sikter. Dra musa idet du klikker for å velge retning på hogget. Hold knappen inne,
+så følger klingen musa så lenge du vil. Blir ringen rundt siktet tykk, er fienden innen rekkevidde. Farten, vekten og eggen
+avgjør hva som skjer der bladet treffer.
+
+Vil du heller at klingen følger musa hele tiden, velger du «Fri klinge» under Innstillinger → Styring.
 
 | Tast | Handling | Håndkontroll |
 |---|---|---|
-| Mus | Sving våpenet og snu deg | Høyre stikke |
-| Venstre museknapp | Kraftslag, eller spenn buen og slipp | RT |
+| Mus | Sikt og snu deg | Høyre stikke |
+| Venstre museknapp | Hogg der du sikter, hold for å føre klingen selv, eller spenn buen og slipp | RT |
 | Høyre museknapp | Blokker | LT |
 | Hjul, midtknapp eller F | Stikk | RB |
 | WASD, Shift, Mellomrom | Gå, spring, hopp | Venstre stikke, L3, A |
