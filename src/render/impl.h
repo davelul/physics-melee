@@ -105,7 +105,7 @@ struct Renderer::Impl {
     void stampBlood(const FrameInput& in);
     void shadowPass(const FrameInput& in);
     void setItemUniforms(Program& p, const DrawItem& d, float fade);
-    void viewPass(const FrameInput& in, const ViewCam& v, GLuint outFbo, float sx, float sy, int outH);
+    void viewPass(const FrameInput& in, const ViewCam& v, GLuint outFbo, float sx, float sy, int ow, int oh, int outH);
     void drawMesh(const GpuMesh& g) { glBindVertexArray(g.vao); glDrawElements(GL_TRIANGLES, g.count, GL_UNSIGNED_INT, nullptr); }
     void fullscreen() { glBindVertexArray(emptyVao); glDrawArrays(GL_TRIANGLES, 0, 3); }
     void putFrame() { glBindBuffer(GL_UNIFORM_BUFFER, ubo); glBufferData(GL_UNIFORM_BUFFER, sizeof fb, &fb, GL_STREAM_DRAW); }

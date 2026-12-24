@@ -263,9 +263,8 @@ void Renderer::Impl::setItemUniforms(Program& p, const DrawItem& d, float fade) 
     }
     glUniform1i(p["uNW"], nw); glUniform1i(p["uNC"], nc);
 }
-void Renderer::Impl::viewPass(const FrameInput& in, const ViewCam& v, GLuint outFbo, float sx, float sy, int outH) {
+void Renderer::Impl::viewPass(const FrameInput& in, const ViewCam& v, GLuint outFbo, float sx, float sy, int ow, int oh, int outH) {
     const auto& set = r.settings;
-    int ow = std::max(16, (int)lroundf(v.viewport.width * sx)), oh = std::max(16, (int)lroundf(v.viewport.height * sy));
     float rs = std::clamp(set.renderScale, .4f, 2.f);
     int w = std::max(16, (int)lroundf(ow * rs)), h = std::max(16, (int)lroundf(oh * rs));
     gbuf.make(w, h, {GL_RGBA8, GL_RGBA8}, true, false);
@@ -394,7 +393,9 @@ void Renderer::draw(const FrameInput& in, const std::vector<ViewCam>& views) {
     float mx = 1, my = 1;
     for (auto& v : views) { mx = std::max(mx, v.viewport.x + v.viewport.width); my = std::max(my, v.viewport.y + v.viewport.height); }
     int W = GetRenderWidth(), H = GetRenderHeight();
-    for (auto& v : views) I.viewPass(in, v, (GLuint)outFbo, W / mx, H / my, H);
+    int ow = 16, oh = 16;      // one size for all views, or rounding would reallocate the targets between them
+    for (auto& v : views) { ow = std::max(ow, (int)lroundf(v.viewport.width * W / mx)); oh = std::max(oh, (int)lroundf(v.viewport.height * H / my)); }
+    for (auto& v : views) I.viewPass(in, v, (GLuint)outFbo, W / mx, H / my, ow, oh, H);
     I.evict();
     restoreRaylib(outFbo);
 }

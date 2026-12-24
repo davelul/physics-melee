@@ -342,7 +342,7 @@ void main() {
     D = sat(D);
     float want = inv ? 1. - D : D;
 #ifdef DYN
-    if (inv) want = want * .92 - .04;
+    if (inv) want = want * 1.02 + .02;
 #else
     if (inv) want = min(want * .74 - .03, .42);      // scenery stays dark so that the lit figures carry the picture
 #endif
@@ -376,7 +376,7 @@ void main() {
         float lit = sat(ndl * .5 + .5) * (.55 + .45 * shadow);
         float edge = smoothstep(.05, .35, blood) * (1. - smoothstep(.5, .95, blood));
         vec3 bc = wetShade(uBlood.rgb, n, v, lit, .55, p);
-        bc = mix(bc, uBlood.rgb * .16, max(k * .75, edge * .7));
+        bc = mix(bc, uBlood.rgb * .16, max(inv ? (1. - k) * .45 : k * .75, edge * .7));
         c = mix(c, bc, smoothstep(.12, .3, blood));
     }
 #else

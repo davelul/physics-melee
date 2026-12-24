@@ -12,7 +12,7 @@
 
 struct Program {
     GLuint id = 0;
-    std::unordered_map<std::string, GLint> loc;
+    std::unordered_map<const char*, GLint> loc;   // keyed by literal address: no hashing of strings per draw
     // Sources are concatenated: #version, defines, common.glsl, then the parts.
     void build(const char* name, const std::string& defines, std::initializer_list<const char*> vs, std::initializer_list<const char*> fs);
     void destroy() { if (id) glDeleteProgram(id); id = 0; loc.clear(); }
