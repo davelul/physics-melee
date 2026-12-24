@@ -1,5 +1,6 @@
 // Hostile bytes: mutated and random packets into every decoder. Nothing may crash, hang or leave non-finite state.
 #include <cstdio>
+#include "anatomy/anatomy.h"
 #include "net/net_state.h"
 #include "rogue/items.h"
 #include "sim/host.h"
@@ -30,7 +31,7 @@ int main() {
         Intent in; in.move = {0, 1}; in.blade = {sinf(k * .06f), .1f}; h.input(0, in); h.input(1, in);
         h.tick(); now += SIM_DT;
         GameState& st = h.state();
-        if (k == 100) for (auto& p : st.pieces) { Wound w; w.dir = {1, 0, 0}; w.edge = {0, 1, 0}; w.depth = .1f; h.sim.addWound(p.id, w); p.dents.push_back({{0, 0, 0}, {1, 0, 0}, .1f, .02f}); p.meshRev++; }
+        if (k == 100) for (auto& p : st.pieces) { Wound w; w.dir = {1, 0, 0}; w.edge = {0, 1, 0}; w.depth = .1f; h.sim.addWound(p.id, w); p.dents.push_back({{0, 0, 0}, {1, 0, 0}, .1f, .02f}); rebuildPieceMeshes(st.actor(p.actor)->body, p); }
         if (k % 60 == 30) h.sim.spawnProjectile(1, 1, {0, 1, 0}, {0, 3, 9});
         if (k % 60 == 40 && !st.projectiles.empty()) { st.projectiles[0].stuckPiece = st.pieces[0].id; st.run.players[0].relics.push_back(0); st.run.players[1].offers.push_back({1, 2, 30, false}); st.pickups.push_back({(uint32_t)k, 1, 2, 3, {1, 0, 1}}); }
         if (k == 200) h.sim.splitPiece(st.actors[0].piece[P_LARM_L], normalize(Vector3{.2f, 1, 0}), .01f);

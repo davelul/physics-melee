@@ -207,7 +207,8 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     Vector3 want{}; float speed = 1;
     const bool prey = t && lyingLow(gs, *t, a.pos.y);
     if (prey && !b.sw.active()) if (uint32_t key = we ? we->id : 0; key != b.lowFor) { b.lowFor = key; b.lowRange = groundRange(gs, a, b.hand, b.lowGap); }
-    const bool boots = prey && b.legs == 2 && !b.low && (b.hand < 0 || b.lowGap > .14f);    // no blade that gets down there
+    if (!prey) b.lowSwings = 0;
+    const bool boots = prey && b.legs == 2 && !b.low && (b.hand < 0 || b.lowGap > .14f || b.lowSwings >= 2);    // no blade that gets down there, or two tries were enough
     const float ideal = boots ? .4f : prey && !b.low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
     bool shooter = b.hand >= 0 && weaponDef(we->def).projSpeed > 0 && (isRanged(we->def) || d > 3.5f);
     bool unarmed = b.hand < 0;
@@ -314,9 +315,9 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                     b.combo = b.rng.i(st.combo + (b.phase > 1)) ;
                     if (b.kind == AK_PEASANT && b.morale > .5f && b.rng.chance(.25f)) b.pauseUntil = now + b.rng.range(.3f, .9f);   // hesitates
                     else if (boots) {
-                        b.stompT = .55f; S.nextStrike[t->id] = now + .5; b.pauseUntil = now + b.rng.range(1.1f, 1.8f) / (.6f + .4f * S.difficulty);
+                        b.stompT = .55f; b.lowSwings = 0; S.nextStrike[t->id] = now + .5; b.pauseUntil = now + b.rng.range(1.1f, 1.8f) / (.6f + .4f * S.difficulty);
                     }
-                    else beginSwing(S, w, b, a, *t, b.sw.strikes ? b.sw.req.kind : SW_KIND_COUNT, false);
+                    else { b.lowSwings += prey; beginSwing(S, w, b, a, *t, b.sw.strikes ? b.sw.req.kind : SW_KIND_COUNT, false); }
                     if (b.punish && b.sw.active()) { b.sw.req.windup = std::max(.2f, b.sw.req.windup * .6f); b.sw.req.feint = false; b.punish = false; }
                 }
             }

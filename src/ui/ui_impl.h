@@ -7,7 +7,7 @@
 #include "ui/ui.h"
 
 namespace ui {
-struct Nav { bool up = false, down = false, left = false, right = false, ok = false, back = false, x = false, y = false, start = false, any() const { return up || down || left || right; } };
+struct Nav { bool up = false, down = false, left = false, right = false, ok = false, back = false, x = false, y = false, start = false; bool any() const { return up || down || left || right; } };
 // One player's part of the screen while menus are shown: drawing context, input device and keyboard/gamepad focus.
 struct Pane {
     Dc dc{};
