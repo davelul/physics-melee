@@ -5,15 +5,19 @@
 namespace {
 constexpr float FRIENDLY_PUSH = 1.5f;        // N*s given to a co-op partner by a blade that would have cut
 constexpr float INFIGHTING = .35f;           // share of the energy enemies spend on each other
+constexpr float BLUNT_WEIGHT = 1.55f;         // clubs land with the shoulder behind them
 constexpr float FLAT_LEAD = .22f;            // cos of the angle where an edge stops biting and slaps instead
 
 struct Body { uint32_t id; uint16_t actor; bool attached; Vector3 mid; float r; };
+// Wrists give way in wild swings: past this speed only half of the extra counts.
+float working(float v) { return v < 16 ? v : 16 + (v - 16) * .5f; }
 enum BlowKind { BK_NONE, BK_CUT, BK_SLAP, BK_STAB, BK_BLUNT };
 struct Blow { float t = 2; BlowKind kind = BK_NONE; uint32_t piece = 0; int zone = 0, track = -1; float s = 0; };
 
 struct Swing {
     CombatState& c; SimWorld& w; float dt;
     WeaponEntity e; const WeaponDef* d; uint16_t holder;
+    const std::vector<StrikeZone>* zones = nullptr;     // d->zones, then the shaft if the weapon has one
     Vector3 ball0{}, ball1{}; bool flail = false;
     float keep = 1, tMax = 1, bounce = 0;    // speed left, how far through the tick the weapon got
 
@@ -54,7 +58,7 @@ struct Swing {
         }
     }
     void ghost(uint32_t piece) {
-        for (auto& t : c.tracks) if (t.weapon == e.id && t.piece == piece) { t.mode = Track::GHOST; t.t = 0; return; }
+        for (auto& t : c.tracks) if (t.weapon == e.id && t.piece == piece) { t.mode = Track::GHOST; t.t = 0; t.haft = false; return; }
         Track t; t.mode = Track::GHOST; t.weapon = e.id; t.piece = piece; c.tracks.push_back(std::move(t));
     }
     void stopAt(float t, float back) { tMax = std::min(tMax, t); bounce = std::max(bounce, back); keep = 0; }
@@ -68,7 +72,7 @@ struct Swing {
     bool touching(const Piece& p) const {
         const PieceInj& in = c.inj[p.id];
         const BodyDef& b = bodyOf(w, p);
-        for (auto& z : d->zones) {
+        for (auto& z : *zones) {
             Vector3 q[4]; localEnds(p, z, q);
             int n = std::clamp((int)(length(q[3] - q[2]) / .03f), 1, 50);
             float pad = z.type == Z_BLUNT ? z.radius + .02f : .006f;
@@ -81,7 +85,7 @@ struct Swing {
         return false;
     }
 
-    Blow detect(const Piece& p, const PieceInj& in);
+    Blow detect(const Piece& p, const PieceInj& in, bool noHaft);
     void run(const std::vector<Body>& bodies);
     void strike(const Blow& b);
     void cut(Track& t, float t0);
@@ -92,11 +96,11 @@ struct Swing {
 };
 
 // How (and when, within this tick) does the weapon first meet this piece?
-Blow Swing::detect(const Piece& p, const PieceInj& in) {
+Blow Swing::detect(const Piece& p, const PieceInj& in, bool noHaft) {
     Blow best, slap;
     const BodyDef& b = bodyOf(w, p);
-    for (int pass = 0; pass < 2; pass++) for (int zi = 0; zi < (int)d->zones.size(); zi++) {   // points first
-        const StrikeZone& z = d->zones[zi];
+    for (int pass = 0; pass < 2; pass++) for (int zi = 0; zi < (int)(noHaft ? d->zones : *zones).size(); zi++) {   // points first
+        const StrikeZone& z = (*zones)[zi];
         if ((z.type == Z_POINT) != (pass == 0)) continue;
         Vector3 q[4]; localEnds(p, z, q);
         if (z.type == Z_POINT) {
@@ -117,7 +121,7 @@ Blow Swing::detect(const Piece& p, const PieceInj& in) {
                 float l = length(v);
                 if (l < 2.2f * dt) continue;
                 float t = traceFlesh(b, p, in, x, y, pad);
-                if (t >= best.t) continue;
+                if (t >= best.t || (zi >= (int)d->zones.size() && best.kind)) continue;
                 if (dot(v, skinNormal(b, p, x + v * t)) > -.2f * l) continue;   // sliding past or already leaving
                 best = {t, BK_BLUNT, p.id, zi, -1, s};
             }
@@ -148,6 +152,15 @@ Blow Swing::detect(const Piece& p, const PieceInj& in) {
 
 void Swing::run(const std::vector<Body>& bodies) {
     d = &weaponDef(e.def);
+    auto& known = c.zones[e.def];
+    if (known.empty()) {
+        known = d->zones;
+        float y = 1e9f;
+        for (auto& z : d->zones) if (std::min(z.a.y, z.b.y) > 0) y = std::min({y, z.a.y, z.b.y});
+        bool pole = d->cls == WC_AXE1H || d->cls == WC_AXE2H || d->cls == WC_MACE1H || d->cls == WC_HAMMER2H || d->cls == WC_SPEAR || d->cls == WC_POLEARM || d->cls == WC_SCYTHE;
+        if (pole && y > .3f && y < 5) known.push_back({Z_BLUNT, {0, .16f, 0}, {0, y - .04f, 0}, {}, .014f, 0});
+    }
+    zones = &known;
     if (d->zones.empty() || length(e.x.pos - e.prevX.pos) > .7f) return;
     if (d->cls == WC_FLAIL && length(e.flailHead) > 0) {
         auto it = c.flail.find(e.id);
@@ -155,7 +168,7 @@ void Swing::run(const std::vector<Body>& bodies) {
         c.flail[e.id] = ball1; flail = true;
     }
     Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-    for (auto& z : d->zones) for (int k = 0; k < 2; k++) {
+    for (auto& z : *zones) for (int k = 0; k < 2; k++) {
         Vector3 a, b; ends(z, (float)k, a, b);
         Vector3 r{z.radius + .01f, z.radius + .01f, z.radius + .01f};
         for (Vector3 q : {a, b}) lo = Vector3Min(lo, q - r), hi = Vector3Max(hi, q + r);
@@ -170,15 +183,16 @@ void Swing::run(const std::vector<Body>& bodies) {
     for (auto& b : bodies) {
         if (b.mid.x + b.r < lo.x || b.mid.y + b.r < lo.y || b.mid.z + b.r < lo.z || b.mid.x - b.r > hi.x || b.mid.y - b.r > hi.y || b.mid.z - b.r > hi.z) continue;
         if (b.actor == holder && b.attached) continue;
-        bool busy = false;
+        bool busy = false, noHaft = false;
         for (auto& t : c.tracks) if (t.weapon == e.id && t.piece == b.id) {
-            if (t.soft && fast) t.weapon = 0;        // it leaned on the body, now it swings
+            if (t.haft) noHaft = true;
+            else if (t.soft && fast) t.weapon = 0;        // it leaned on the body, now it swings
             else busy = true;
         }
         if (busy) continue;
         const Piece* p = w.st.piece(b.id);
         if (!p || length(p->x.pos - p->prevX.pos) > .7f) continue;
-        Blow x = detect(*p, injOf(c, *p));
+        Blow x = detect(*p, injOf(c, *p), noHaft);
         if (!x.kind) continue;
         const Actor* v = w.st.actor(b.actor);
         if (h && v && h->player >= 0 && v->player >= 0 && v->alive && b.attached) {
@@ -206,7 +220,9 @@ void Swing::strike(const Blow& b) {
     }
     Piece* p = w.st.piece(b.piece);
     if (!p) return;
-    const StrikeZone& z = d->zones[b.zone];
+    for (auto& t : c.tracks) if (t.haft && t.weapon == e.id && t.piece == b.piece) t.weapon = 0;
+    const bool haft = b.zone >= (int)d->zones.size();
+    const StrikeZone& z = (*zones)[b.zone];
     Vector3 q[4]; localEnds(*p, z, q);
     Vector3 lp = lerp(lerp(q[0], q[1], b.s), lerp(q[2], q[3], b.s), b.t), lv = lerp(q[2] - q[0], q[3] - q[1], b.s) * (1 / dt);
     float speed = length(lv) * keep;
@@ -215,7 +231,7 @@ void Swing::strike(const Blow& b) {
     const bool attached = p->attached;
     const PartId part = p->part;
     Vector3 onWeapon = flail ? Vector3{0, d->length, 0} : lerp(z.a, z.b, b.s);
-    float m = massAt(onWeapon, b.kind == BK_STAB), E = .5f * m * speed * speed * power(*p);
+    float m = massAt(onWeapon, b.kind == BK_STAB), E = .5f * m * working(speed) * working(speed) * power(*p);
     PieceInj& in = injOf(c, *p);
     if (attached && speed > 2) credit(w, victim, holder);
     const Actor* va = w.st.actor(victim);
@@ -225,15 +241,17 @@ void Swing::strike(const Blow& b) {
         if (speed < 2.2f || E < 5) { ghost(b.piece); return; }
         float r = b.kind == BK_SLAP ? .03f : z.radius;
         float square = b.kind == BK_SLAP ? 1.f : .3f + .7f * std::max(0.f, -dot(ld, skinNormal(bodyOf(w, *p), *p, lp)));
-        E *= square * square * (b.kind == BK_SLAP ? .45f : 1.f);
+        E *= square * square * (haft ? .3f + .5f * b.s : b.kind == BK_SLAP ? .45f : d->cls == WC_FIST || d->cls == WC_SHIELD ? 1.f : BLUNT_WEIGHT);
         Vector3 on = lp + ld * (b.kind == BK_SLAP ? 0 : z.radius);
         ghost(b.piece);
-        bodyImpulse(w, b.piece, wp, wd * (m * speed * square * 1.1f));
+        if (haft) for (auto& t : c.tracks) if (t.weapon == e.id && t.piece == b.piece) t.haft = true;
+        bodyImpulse(w, b.piece, wp, wd * (m * speed * square * (haft ? .5f : 1.1f)));
         ArmorHit a = strikeArmor(c, w, b.piece, on, ld, SK_BLUNT, E, r * 2, 0, r, e.id);
         if (a.covered) wear(E, true);
         reward(*w.st.piece(b.piece), a.passed);
         bluntTrauma(c, w, b.piece, p->x.apply(on), wd, a.passed, r, e.id, (!a.covered && b.kind == BK_BLUNT) || a.passed > 55);
-        if (d->onHit && attached && E > 12) applyStatus(w, victim, d->onHit);
+        if (d->onHit && attached && !haft && E > 12) applyStatus(w, victim, d->onHit);
+        if (haft) { keep *= .8f; return; }           // too close for the head: a shove with the shaft
         // light parts are swept aside, a trunk or a skull stops the weapon
         float give = isLimb(part) ? .55f : .25f;
         keep *= give * square + (1 - square);
@@ -308,7 +326,7 @@ void Swing::cut(Track& t, float t0) {
     CutSite* s = findSite(in, t.site);
     const size_t self = (size_t)(&t - c.tracks.data());
     if (!s) { ghost(t.piece); return; }
-    const StrikeZone& z = d->zones[t.zone];
+    const StrikeZone& z = (*zones)[t.zone];
     Vector3 q[4]; localEnds(*p, z, q);
     Vector3 el = normalize(q[3] - q[2]);
     float len = std::max(.01f, length(q[3] - q[2])), at = saturate(dot(in.mid - q[2], el) / len);
@@ -324,7 +342,7 @@ void Swing::cut(Track& t, float t0) {
     const Actor* va = w.st.actor(p->actor);
     bool live = va && va->alive && p->attached;
     float cost = (live ? toughness(*va) : .75f) / std::max(.2f, sharp(z) * bite * slice);
-    float m = massAt(lerp(z.a, z.b, at), false), E = .5f * m * speed * speed * power(*p);
+    float m = massAt(lerp(z.a, z.b, at), false), E = .5f * m * working(speed) * working(speed) * power(*p);
     SweepResult r = sweepSite(*s, q[0], q[1], q[2], q[3], tMax, E, cost, &t.cells);
     Vector3 wd = p->x.dir(normalize(across)), wn = p->x.dir(s->n);
     if (r.area > 0) {
@@ -373,7 +391,7 @@ void Swing::finishCut(size_t k) {
 void Swing::stab(Track& t, float t0, float E) {
     Piece* p = w.st.piece(t.piece);
     if (!p) return;
-    const StrikeZone& z = d->zones[t.zone];
+    const StrikeZone& z = (*zones)[t.zone];
     Vector3 q[4]; localEnds(*p, z, q);
     Vector3 lv = (q[3] - q[1]) * (1 / dt);
     float speed = length(lv) * keep, ahead = dot(q[3] - t.entry, t.dir) - t.depth;
@@ -386,7 +404,7 @@ void Swing::stab(Track& t, float t0, float E) {
     if (ahead < .001f || t.through) return;
     const Actor* va = w.st.actor(p->actor);
     float m = massAt(z.b, true);
-    if (E < 0) E = .5f * m * speed * speed * power(*p);
+    if (E < 0) E = .5f * m * working(speed) * working(speed) * power(*p);
     float width = d->cls == WC_DAGGER || d->cls == WC_THROWN ? .026f : d->cls == WC_MACE1H || d->cls == WC_HAMMER2H ? .03f : d->cls == WC_SPEAR || d->cls == WC_POLEARM ? .046f : .04f;
     width /= std::max(1.f, .75f * z.sharp);
     float e0 = E;
@@ -438,7 +456,7 @@ void Swing::hold(Track& t) {
     float vin = dot(rel, dir), m = std::max(.15f, massAt(t.anchorW, t.mode != Track::STUCK));
     if (t.mode == Track::STUCK && !t.soft && vin > .4f) {      // push-cut
         if (CutSite* s = findSite(c.inj[t.piece], t.site)) {
-            const StrikeZone& z = d->zones[t.zone];
+            const StrikeZone& z = (*zones)[t.zone];
             Vector3 q[4]; localEnds(*p, z, q);
             Vector3 el = normalize(q[3] - q[2]), a = t.anchorP - el * dot(t.anchorP - q[2], el), b = a + el * length(q[3] - q[2]);
             const float reach = .03f;

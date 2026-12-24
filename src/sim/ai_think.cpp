@@ -64,7 +64,8 @@ void beginSwing(AiState& S, const SimWorld& w, Brain& b, const Actor& a, const A
     float skill = b.skill;
     SwingReq r;
     r.part = chooseTargetPart(b.rng, w.st, t, skill, st.parts);
-    bool low = partPos(w.st, t, P_CHEST).y - a.pos.y < .75f;     // lying down or crawling
+    bool low = lyingLow(w.st, t, a.pos.y);
+    if (low) r.part = nearestPart(w.st, t, a.pos);
     r.kind = low ? SW_OVERHEAD : quick && last < SW_KIND_COUNT ? chained(last, b.rng) : chooseSwing(b.rng, b.cls, r.part, last);
     const WeaponEntity* e = b.hand >= 0 ? w.st.weapon(a.weapon[b.hand]) : nullptr;
     bool canStab = !e;
@@ -165,7 +166,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     const WeaponEntity* we = b.hand >= 0 ? gs.weapon(a.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
     b.cls = wd.cls; b.mass = swingMass(wd);
-    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, b.cls == WC_SPEAR); b.range = strikeRange(gs, a, b.hand); }
+    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, b.cls == WC_SPEAR); b.range = strikeRange(gs, a, b.hand); b.lowRange = groundRange(gs, a, b.hand, b.lowGap); }
 
     // ---- target
     ActorSim* as = w.actorSim(a.id);
@@ -204,7 +205,8 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     // ---- what to do
     b.sprint = false;
     Vector3 want{}; float speed = 1;
-    const float ideal = std::max(.55f, b.range + b.sw.rangeBias);
+    const bool prey = t && lyingLow(gs, *t, a.pos.y);
+    const float ideal = prey && !b.low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
     bool shooter = b.hand >= 0 && weaponDef(we->def).projSpeed > 0 && (isRanged(we->def) || d > 3.5f);
     bool unarmed = b.hand < 0;
 
@@ -258,6 +260,10 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
         }
         case MD_ENGAGE: {
             float close = b.kind == AK_KNIGHT || b.kind == AK_SHIELDBEARER ? .85f : 1.f;
+            if (prey) {     // measured to the nearest part of him, not to where his feet were
+                Vector3 v = flat(partPos(gs, *t, nearestPart(gs, *t, a.pos)) - a.pos); d = length(v); u = normalize(v, u); side = {-u.z, 0, u.x};
+                if (b.lowGap > .3f && !swinging && now < b.pauseUntil) { keep(1.7f, .6f); want += side * (b.strafe * .4f); speed = .5f; break; }   // the blade barely reaches the floor: circle him in between
+            }
             if (swinging) {
                 // he walked into it: a good fighter does not wait for the drum roll to finish
                 if (b.sw.phase == Swinger::WINDUP && b.skill > .5f && d < ideal + .1f && b.sw.t > std::max(.3f, b.sw.req.windup * .6f) && b.rng.chance(.35f * b.skill)) b.sw.req.windup = b.sw.t;
@@ -271,7 +277,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                     SwingKind k = b.sw.req.kind; b.combo--;
                     beginSwing(S, w, b, a, *t, k, true);
                 } else if (b.sw.phase == Swinger::RECOVER && b.sw.t < dt) {
-                    float rest = Lerp(1.5f, .3f, st.aggression) * (1.25f - .4f * b.skill) / (.6f + .4f * S.difficulty);
+                    float rest = (prey && b.lowGap > .3f ? 2.f : 1.f) * Lerp(1.5f, .3f, st.aggression) * (1.25f - .4f * b.skill) / (.6f + .4f * S.difficulty);
                     b.pauseUntil = now + (b.desperate ? .15f : b.rng.range(.6f, 1.2f) * rest);
                 }
                 break;
@@ -282,7 +288,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
             bool foeSwings = fw && !isRanged(fw->def) && length(weaponPointVel(*fw, weaponDef(fw->def).length)) > 7;
             if (foeSwings && !b.foeSwing && d < foeReach + .35f && b.rng.chance(st.backstep * b.skill * 1.1f)) { b.evadeT = .32f; b.punish = true; }
             b.foeSwing = foeSwings;
-            bool fallen = t->status & ST_KNOCKED;
+            bool fallen = prey;
             if (fallen && b.modeT > .3f && now >= b.pauseUntil && !b.desperate && b.rng.chance(.08f)) b.pauseUntil = now + b.rng.range(.3f, .8f) * (1.3f - st.aggression);   // lets him get up, mostly
             if (b.evadeT > 0) {
                 b.evadeT -= dt; want -= u * 1.f; want += side * (b.strafe * .4f);
@@ -290,7 +296,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                 break;
             }
             bool ready = now >= b.pauseUntil;
-            float hold = fallen ? ideal + .3f : ready ? ideal : ideal + .55f;
+            float hold = ready ? ideal : ideal + .55f;
             keep(hold, .5f);
             if (!ready) want += side * (b.strafe * (b.kind == AK_SWORDSMAN || b.kind == AK_BOSS_TWINBLADE ? .8f : .35f));
             speed = close;

@@ -34,6 +34,11 @@ int main(int argc, char** argv) {
             }
             st.events.clear();
             if (st.run.phase != RP_FIGHT) quiet = 0;
+            if (argc > 3 && quiet > 7 && quiet < 7 + 1.5f * SIM_DT) for (auto& a : st.actors) if (a.alive) {
+                AiInfo i{}; aiInfo(*h.ai, a.id, i); const Intent& in = h.sim.actorSim(a.id)->intent;
+                printf("   %.0fs lull: #%d kind %d p%d %s target %d pos %.1f %.1f %.1f hp %.2f status %x lost %x weapon %s move %.1f %.1f btn %x\n", k / 120.f, a.id, a.body.kind, a.player, i.mode ? i.mode : "-", a.player >= 0 ? bots[a.player].target : i.target,
+                    a.pos.x, a.pos.y, a.pos.z, a.hp, a.status, a.disabledParts, a.weapon[0] ? weaponDef(st.weapon(a.weapon[0])->def).name : "-", in.move.x, in.move.y, in.buttons);
+            }
             longest = std::max(longest, quiet);
             if (st.run.wave > best) {
                 best = st.run.wave; char b[32]; snprintf(b, sizeof b, " w%d@%.0fs", best, k / 120.f);
