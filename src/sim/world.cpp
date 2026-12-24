@@ -379,15 +379,17 @@ void SimWorld::addDent(uint32_t id, const Dent& d) {
     Piece* p = st.piece(id);
     if (!p || !p->armorMesh) return;
     p->dents.push_back(d);
-    p->armorMesh = applyDents(*p->armorMesh, {d});
-    if (p->flesh) p->flesh = crushFlesh(*p->flesh, {d});   // the body gives way under the plate
-    p->meshRev++;
+    // From scratch, not on top of the last dent: network clients rebuild from the same list and must get the same mesh.
+    auto flesh = p->flesh;
+    const Actor* a = st.actor(p->actor);
+    rebuildPieceMeshes(a ? a->body : BodyDef{}, *p);
+    if (!p->flesh) p->flesh = flesh;
 }
 void SimWorld::shatterArmor(uint32_t id) {
     Piece* p = st.piece(id);
     if (!p || !p->armor) return;
     emit({EV_ARMOR_BREAK, armorDef(p->armor).mat, (int16_t)p->armor, id, 0, p->x.pos, p->vel, {}, 1});
-    p->armor = 0; p->armorHp = 0; p->armorMesh = nullptr; p->dents.clear(); p->meshRev++;
+    p->armor = 0; p->armorHp = 0; p->armorMesh = nullptr; p->meshRev++;   // the dents stay in the flesh
 }
 
 // ------------------------------------------------------------------------------- weapons

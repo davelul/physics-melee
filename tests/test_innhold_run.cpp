@@ -66,6 +66,7 @@ static void fullRun() {
     CHECK(dummies == 2, "one practice dummy each, got %d", dummies);
 
     int lastWave = 0, first = 0, tenth = 0, bossWaves = 0;
+    int lastArena = -1;
     auto t0 = std::chrono::steady_clock::now();
     for (int t = 0; t < 120000 && r.wave < 17; t++) {
         g.tick();
@@ -74,7 +75,9 @@ static void fullRun() {
             if (r.wave == 1) first = r.enemiesLeft;
             if (r.wave > 10 && r.wave < 15) tenth = std::max(tenth, r.enemiesLeft);
             CHECK(r.act == (r.wave - 1) / 5 + 1, "act %d in wave %d", r.act, r.wave);
-            CHECK(r.arena == (r.act - 1) % arenaCount(), "arena");
+            CHECK(r.act % 3 != 0 || r.arena == 5, "the king belongs in his hall");
+            CHECK(r.wave % 5 == 1 || r.arena == lastArena, "arena changed in the middle of an act");
+            lastArena = r.arena;
             printf("wave %2d act %d enemies %2d  gold %d/%d  relics %zu/%zu  pieces %zu weapons %zu  %s\n", r.wave, r.act, r.enemiesLeft, g.pl(0).gold, g.pl(1).gold, g.pl(0).relics.size(), g.pl(1).relics.size(),
                 g.st().pieces.size(), g.st().weapons.size(), std::string(r.banner).substr(0, std::string(r.banner).find('\n')).c_str());
         }

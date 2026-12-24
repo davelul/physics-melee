@@ -97,14 +97,15 @@ int main() {
             int foes = 0; for (auto& a : st.actors) foes += a.alive && a.team == TEAM_ENEMIES;
             if (foes < 10 && st.actors.size() < 24) {
                 float a = rng.range(0, 6.28f);
-                uint16_t id = host.sim.spawnActor({AK_PEASANT, rng.next(), rng.range(1.6f, 2), rng.range(.9f, 1.3f), 0}, TEAM_ENEMIES, {sinf(a) * 6, .05f, cosf(a) * 6}, a + PI, nullptr);
+                uint16_t plate[PART_COUNT]; for (auto& x : plate) x = (uint16_t)rng.i((int)armorDefs().size());
+                uint16_t id = host.sim.spawnActor({AK_PEASANT, rng.next(), rng.range(1.6f, 2), rng.range(.9f, 1.3f), 0}, TEAM_ENEMIES, {sinf(a) * 6, .05f, cosf(a) * 6}, a + PI, plate);
                 host.sim.equip(id, host.sim.spawnWeapon(2, {}), 0);
             }
             std::vector<uint16_t> gone;
             for (auto& a : st.actors) { if (a.player >= 0 && a.alive) a.blood = 1; if (!a.alive && (deadFor[a.id] += SIM_DT) > 3) gone.push_back(a.id); }
             for (auto id : gone) host.sim.removeActor(id);
             if (rng.chance(.1f)) { Piece& p = st.pieces[(size_t)rng.i((int)st.pieces.size())]; Wound w; w.kind = Wound::STAB; w.tip = rng.unit() * .1f; w.dir = rng.unit(); w.edge = rng.unit(); w.depth = .04f; host.sim.addWound(p.id, w); }
-            if (rng.chance(.02f)) { Piece& p = st.pieces[(size_t)rng.i((int)st.pieces.size())]; p.dents.push_back({{0, .1f, 0}, {0, -1, 0}, .05f, .01f}); p.meshRev++; }
+            if (rng.chance(.05f)) { Piece& p = st.pieces[(size_t)rng.i((int)st.pieces.size())]; if (p.armorMesh) host.sim.addDent(p.id, {{0, .1f, 0}, {0, -1, 0}, .05f, .01f}); }
             host.tick();
             auto& row = past[st.tick]; for (auto& p : st.pieces) row[p.id] = p.x.pos;
         }

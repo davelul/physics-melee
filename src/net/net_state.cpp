@@ -783,24 +783,24 @@ static void updateMeshes(Replica& r, const BodyDef& body, Piece& p, const Piece*
     };
     if (was && was->flesh && was->part == p.part && samePlanes(was->cuts, p.cuts, was->cuts.size()) && p.cuts.size() >= was->cuts.size()) {
         size_t nd = was->dents.size();
-        bool plateOk = !p.armor || (p.armor == was->armor && p.dents.size() >= nd && commonPrefix(p.dents, was->dents) == nd);
+        // a new dent moves flesh and plate together: rebuild
+        bool plateOk = p.dents.size() == nd && commonPrefix(p.dents, was->dents) == nd && (!p.armor || p.armor == was->armor);
         if (plateOk) {
             p.flesh = was->flesh; p.armorMesh = p.armor ? was->armorMesh : nullptr;
-            bool good = true, same = p.cuts.size() == was->cuts.size() && p.dents.size() == nd && (p.armorMesh == was->armorMesh);
+            bool good = true, same = p.cuts.size() == was->cuts.size() && (p.armorMesh == was->armorMesh);
             // The offcut may still wear armour that this side lost
             std::shared_ptr<const CpuMesh> plate = p.armorMesh ? p.armorMesh : was->armorMesh;
             Piece like = p; like.armor = was->armor;
             for (size_t k = was->cuts.size(); k < p.cuts.size() && good; k++) good = cutOn(p.flesh, plate, like, k, nd);
             if (p.armor) p.armorMesh = plate;
             if (good) {
-                if (p.armorMesh && p.dents.size() > nd) p.armorMesh = applyDents(*p.armorMesh, {p.dents.begin() + (long)nd, p.dents.end()});
                 if (!same) p.meshRev++;
                 return;
             }
         }
     }
     if (!was) {
-        auto matches = [&](const Replica::Impl::Off& o) { return o.actor == p.actor && o.part == p.part && o.cuts.size() == p.cuts.size() && samePlanes(o.cuts, p.cuts, p.cuts.size()) && (!p.armor || (o.armor == p.armor && o.dents == p.dents.size())); };
+        auto matches = [&](const Replica::Impl::Off& o) { return o.actor == p.actor && o.part == p.part && o.cuts.size() == p.cuts.size() && samePlanes(o.cuts, p.cuts, p.cuts.size()) && o.dents == p.dents.size() && (!p.armor || o.armor == p.armor); };
         auto take = [&] {
             for (auto& o : off) if (matches(o)) { p.flesh = o.flesh; p.armorMesh = p.armor ? o.plate : nullptr; p.meshRev++; return true; }
             return false;
@@ -808,7 +808,7 @@ static void updateMeshes(Replica& r, const BodyDef& body, Piece& p, const Piece*
         if (take()) return;
         if (!p.cuts.empty()) for (auto& q : r.st.pieces) {   // the piece it was cut from has not been updated yet
             if (q.actor != p.actor || q.part != p.part || !q.flesh || q.cuts.size() + 1 != p.cuts.size() || !samePlanes(q.cuts, p.cuts, q.cuts.size())) continue;
-            if (p.armor && (q.armor != p.armor || q.dents.size() != p.dents.size())) continue;
+            if (q.dents.size() != p.dents.size() || (p.armor && q.armor != p.armor)) continue;
             p.flesh = q.flesh; p.armorMesh = p.armor ? q.armorMesh : nullptr;
             if (cutOn(p.flesh, p.armorMesh, p, p.cuts.size() - 1, p.dents.size())) { p.meshRev++; return; }
         }
