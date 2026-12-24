@@ -45,16 +45,19 @@ void engraveMesh(Canvas& c, const CpuMesh& m, Quaternion view, float tilt, float
     const float gap = std::max(3.2f, c.w / 34.f) * SS, zthr = std::max(3.f, .02f * c.w * SS);
     const Vector3 L = normalize({-.55f, -.6f, .58f});
     std::vector<Color> out((size_t)W * H, NONE);
-    static const V2 dirs[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {.7f, .7f}, {-.7f, .7f}, {.7f, -.7f}, {-.7f, -.7f}};
-    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+    const int D = std::max(1, (int)(R * .7f + .5f)), dx[8] = {R, -R, 0, 0, D, -D, D, -D}, dy[8] = {0, 0, R, -R, D, D, -D, -D};
+    for (auto& q : b) if (q.surf != 255) q.n = normalize(q.n, {0, 0, 1});
+    int bx0 = std::max(0, (int)((lo.x - cm.x) * s + mid.x) - R - 1), bx1 = std::min(W, (int)((hi.x - cm.x) * s + mid.x) + R + 2);
+    int by0 = std::max(0, (int)((lo.y - cm.y) * s + mid.y) - R - 1), by1 = std::min(H, (int)((hi.y - cm.y) * s + mid.y) + R + 2);
+    for (int y = by0; y < by1; y++) for (int x = bx0; x < bx1; x++) {
         const Px& q = b[(size_t)y * W + x]; bool full = q.surf != 255, ink = false;
-        Vector3 nq = normalize(q.n, {0, 0, 1});
-        for (V2 d : dirs) {
-            int X = x + (int)lroundf(d.x * R), Y = y + (int)lroundf(d.y * R);
+        Vector3 nq = q.n;
+        for (int i = 0; i < 8; i++) {
+            int X = x + dx[i], Y = y + dy[i];
             const Px* o = X < 0 || Y < 0 || X >= W || Y >= H ? nullptr : &b[(size_t)Y * W + X];
             bool of = o && o->surf != 255;
             if (of != full) { ink = true; break; }
-            if (full && (o->surf != q.surf || o->z - q.z > zthr || dot(normalize(o->n, {0, 0, 1}), nq) < .55f) && o->z >= q.z) { ink = true; break; }
+            if (full && o->z >= q.z && (o->surf != q.surf || o->z - q.z > zthr || o->n.x * nq.x + o->n.y * nq.y + o->n.z * nq.z < .55f)) { ink = true; break; }
         }
         if (!full && !ink) continue;
         Color col = PAPER_LT;
@@ -104,7 +107,12 @@ void drawWeapon(Canvas& c, uint16_t id, float ang) {
     CpuMesh m = buildWeaponMesh(id);
     if (m.empty()) { drawMotif(c, MO_SWORD); return; }
     Vector3 lo, hi; m.bounds(lo, hi);
-    if (d.cls == WC_SHIELD) { engraveMesh(c, m, quatYaw(-.4f), 0, .9f, 1); return; }
+    if (d.cls == WC_SHIELD) { engraveMesh(c, m, quatYaw(PI - .4f), 0, .9f, 1); return; }
+    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H || d.cls == WC_SCYTHE) {
+        // a long plain shaft says nothing in a small picture: shorten it so that the head can be drawn larger
+        float cut = Lerp(lo.y, hi.y, .62f), k = d.length > 1.3f ? .38f : .55f; for (auto& v : m.v) if (v.p.y < cut) v.p.y = cut + (v.p.y - cut) * k;
+        m.bounds(lo, hi);
+    }
     float w = std::max(hi.x - lo.x, hi.z - lo.z), l = hi.y - lo.y;
     float boost = d.cls == WC_BOW || d.cls == WC_CROSSBOW ? 1.f : std::clamp(l / (w * 6), 1.2f, 2.3f);
     engraveMesh(c, m, d.cls == WC_CROSSBOW ? QuaternionMultiply(QuaternionFromAxisAngle({1, 0, 0}, .5f), quatYaw(.6f)) : quatYaw(-.45f), ang, .97f, boost);
@@ -117,6 +125,7 @@ void drawArmor(Canvas& c, uint16_t id) {
             Vector3 o = partInfo(b, (PartId)p).centre;
             // spread a pair of gloves or boots less than the real body does
             if (!(d.parts & (1u << P_CHEST | 1u << P_BELLY | 1u << P_PELVIS)) && fabsf(o.x) > .01f) o.x = o.x > 0 ? .1f : -.1f;
+            if ((d.parts & (1u << P_LARM_L)) && !(d.parts & (1u << P_CHEST | 1u << P_THIGH_L)) && p >= P_SHIN_L) o.y += .34f;   // bracers and greaves side by side
             m.append(*a, {o, {0, 0, 0, 1}});
         }
     if (m.empty()) armorFallback(c, d);

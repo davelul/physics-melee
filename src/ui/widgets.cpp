@@ -5,7 +5,7 @@ using namespace ui;
 
 void Ui::Impl::setupPane(Pane& p, Rectangle r, bool mouse, int pad, bool keys) {
     // Narrow panes (split screen) are laid out 760-1100 units wide, wide ones 1180 and up.
-    float S = std::min(r.height / 900, r.width / 760) * std::clamp(s->uiScale, .75f, 1.3f);
+    float S = std::min(r.height / 900, r.width / 760) * (inFight ? std::clamp(s->uiScale, .75f, 1.3f) : 1.f);
     S = std::min(S, r.width / 760); S = std::max(S, .5f);
     p.dc = {&g, r.x, r.y, S, r.width / S, r.height / S};
     p.mouse = mouse; p.pad = pad >= 0 && IsGamepadAvailable(pad); p.nav = {}; p.click = p.held = p.moved = false; p.wheel = 0;

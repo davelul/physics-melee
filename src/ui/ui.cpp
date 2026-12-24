@@ -8,6 +8,7 @@ bool Ui::paused() const { return im->pause; }
 
 void Ui::update(const UiContext& c, Settings& s, UiActions& out) {
     Impl& u = *im; u.c = &c; u.s = &s; u.out = &out;
+    u.inFight = c.screen == UiContext::GAME && c.st && c.st->run.phase == RP_FIGHT;
     u.g.beginFrame(c.dt);
     const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     // the ink transition holds an app action back until the sheet is covered
@@ -43,7 +44,7 @@ void Ui::update(const UiContext& c, Settings& s, UiActions& out) {
         bool esc = IsKeyPressed(KEY_ESCAPE) || startPressed;
         if (!u.pause && u.ink >= 0 && esc && !(ph == RP_LOBBY && u.hud[0].practise)) { u.pause = true; u.sound(1); u.full.screen = 0; }
         else if (u.pause) {
-            u.setupPane(u.full, {0, 0, W, H}, true, 0, true);
+            u.inFight = false; u.setupPane(u.full, {0, 0, W, H}, true, 0, true);
             if (u.full.screen == 0) u.full.nav = {};
             u.pauseSheet(u.full); u.mouseUi = true;
         }

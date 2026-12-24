@@ -11,7 +11,7 @@ void Ui::Impl::readyRow(const Dc& d, V2 at, float w) {
     const RunState& r = c->st->run; int n = 0; for (auto& p : r.players) n += p.connected; if (!n) return;
     float cw = std::min(230.f, w / n), x = at.x - cw * n / 2;
     for (int k = 0; k < MAX_PLAYERS; k++) {
-        auto& p = r.players[k]; if (!p.connected) continue; std::string nm = slotName(p); float s = d.fit(F_BLACK, 23, {x + 48, at.y + 8}, cw - 62, nm); (void)s;
+        auto& p = r.players[k]; if (!p.connected) continue; std::string nm = slotName(p); if (cw < 170) nm = nm.substr(0, nm.find(' ')); float s = d.fit(F_BLACK, 23, {x + 48, at.y + 8}, cw - 52, nm); (void)s;
         d.disc({x + 24, at.y}, 19, PAPER_LT); d.ring({x + 24, at.y}, 19, 2, INK);
         float t = anim(key("ready", k), p.ready ? 1.f : 0.f, 9); if (t > .02f) d.emblem(key("thumb"), {x + 24, at.y}, 34, drawThumb, alpha(WHITE, t), -.3f + k * .25f, 1.8f - .8f * t);
         x += cw;
@@ -52,8 +52,9 @@ void Ui::Impl::itemCard(Pane& p, Rectangle r, uint8_t kind, uint16_t id, int cos
         if (showCost) { d.motif(MO_COIN, {q.x + q.width - 30, q.y + q.height - 24}, 26); d.text(F_BLACK, 24, {q.x + q.width - 48, q.y + q.height - 15}, std::to_string(cost), afford ? INK : BLOOD, AL_RIGHT); }
     } else if (compact) {     // half-width pane: picture left, words right; the rest is explained in the panel below
         float ic = std::min(q.height * .74f, q.width * .38f), tx = q.x + ic + 20, tw = q.width - ic - 34; d.item(kind, id, {q.x + 12 + ic / 2, q.y + q.height / 2}, ic, WHITE, 1 + .05f * hot);
-        float sz = service ? 19.f : 22.f, y = d.para(F_BLACK, sz, {tx, q.y + (service ? 30 : 38)}, tw, t.name, INK, AL_LEFT, service ? 1 : 2);
+        float sz = service ? 19.f : 22.f, y = q.y + 30; if (service) d.fit(F_BLACK, sz, {tx, y}, tw, t.name); else y = d.para(F_BLACK, sz, {tx, q.y + 38}, tw, t.name, INK, AL_LEFT, 2);
         if (!service) d.fit(F_TEXT, 17, {tx, y - 3}, tw, t.kind.substr(0, t.kind.find(" · ")) + (kind == IK_WEAPON || kind == IK_ARMOR ? " · " + roman(t.tier) : ""), t.cursed ? BLOOD_DK : alpha(INK, .75f));
+        if (!service && !showCost && tw > 170) d.para(F_ITALIC, 17, {tx, y + 21}, tw, t.desc, INK, AL_LEFT, std::max(1, (int)((q.y + q.height - 10 - y - 21) / 20)));
         if (showCost) { std::string s2 = cost ? std::to_string(cost) : "gratis"; d.motif(MO_COIN, {tx + 12, q.y + q.height - 22}, 24); d.text(F_BLACK, 23, {tx + 29, q.y + q.height - 14}, s2, afford ? INK : BLOOD); }
     } else {
         float ic = compact ? std::min(q.width * .56f, q.height * .5f) : std::min(q.width * .72f, q.height * .36f), y = q.y + (compact ? 14 : 22) + ic / 2;
@@ -84,10 +85,10 @@ void Ui::Impl::loadout(Pane& p, Rectangle r, int slot, bool sell) {
         Rectangle ph{r.x + r.width - 78, r.y + 62 + fh - 110, 54, 102}; Texture2D t0 = g.art(key("phial", 0), (int)(ph.width * d.S), (int)(ph.height * d.S), [](Canvas& c2) { drawPhial(c2, 0); }), t1 = g.art(key("phial", 1), (int)(ph.width * d.S), (int)(ph.height * d.S), [](Canvas& c2) { drawPhial(c2, 1); }), t2 = g.art(key("phial", 2), (int)(ph.width * d.S), (int)(ph.height * d.S), [](Canvas& c2) { drawPhial(c2, 2); });
         d.tex(t0, ph); float top = Lerp(phialBottom(), phialTop() - .06f, a ? a->blood : 1), k = std::min(1.f, top); Rectangle q = d.px(ph); DrawTexturePro(t1, {0, t1.height * k, (float)t1.width, t1.height * (1 - k)}, {q.x, q.y + q.height * k, q.width, q.height * (1 - k)}, {0, 0}, 0, d.al(WHITE)); d.tex(t2, ph);
         y = r.y + 62 + fh + 34;
-    } else { fh = r.height - 28; d.figure(f, {r.x + 22 + fh * .36f, r.y + r.height - 12}, fh); x += fh * .74f + 10; w -= fh * .74f + 10; y = r.y + 34; }
+    } else { fh = r.height - 28; d.figure(f, {r.x + 22 + fh * .36f, r.y + r.height - 12}, fh); x += fh * .74f + 10; w -= fh * .74f + 10; y = r.y + 30; }
     // weapon slots
-    float s = std::min((w - 16) / 3, tall ? 92.f : 84.f);
-    d.text(F_ITALIC, 18, {x, y}, sell ? "Våpen: velg for å ta i hånd, " + std::string(p.pad ? "Y" : "F") + " for å selge" : "Våpen: velg for å ta i hånd", alpha(INK, .8f));
+    float s = std::min((w - 16) / 3, tall ? 92.f : 78.f);
+    d.fit(F_ITALIC, 18, {x, y}, tall ? w : 3 * s + 16, sell ? "Velg for å bytte, " + std::string(p.pad ? "Y" : "F") + " for å selge" : "Velg for å bytte våpen", alpha(INK, .8f));
     y += 12; int hotW = -1;
     for (int k = 0; k < 3; k++) {
         Rectangle q{x + k * (s + 8), y, s, s}; char id[16]; snprintf(id, sizeof id, "eq%d", k); uint16_t wd = me.weapons[k]; Hit h = hit(p, key(id), q, wd != 0); bool on = k == me.activeSlot && wd;
@@ -95,7 +96,7 @@ void Ui::Impl::loadout(Pane& p, Rectangle r, int slot, bool sell) {
         if (wd) d.weapon(wd, {q.x + s / 2, q.y + s / 2}, s * .82f, .79f); if (h.hot && wd) hotW = k;
         if (h.press) meta(slot, MC_EQUIP, k); if (h.hot && wd && sell && p.nav.y) { meta(slot, MC_EQUIP, k, 1); sound(3); }
     }
-    y += s + 24; int sh = hotW >= 0 ? hotW : me.activeSlot; if (me.weapons[sh]) { std::string n = weaponDef(me.weapons[sh]).name; if (sell && hotW >= 0) n += "  (selges for " + std::to_string(weaponDef(me.weapons[sh]).cost / 3) + ")"; d.fit(F_BLACK, 23, {x, y}, w, n); }
+    y += s + (tall ? 24 : 20); int sh = hotW >= 0 ? hotW : me.activeSlot; if (me.weapons[sh]) { std::string n = weaponDef(me.weapons[sh]).name; if (sell && hotW >= 0) n += "  (selges for " + std::to_string(weaponDef(me.weapons[sh]).cost / 3) + ")"; d.fit(F_BLACK, 23, {x, y}, w, n); }
     y += 24; bool shoots = false; for (uint16_t q : me.weapons) shoots |= q && rangedWeapon(q); if (shoots) { float ax = tall ? x : x + 3 * (s + 8) - 96, ay = tall ? y : y - 30; d.motif(MO_ARROWS, {ax + 13, ay - 1}, 26); d.text(F_BOLD, 19, {ax + 34, ay + 6}, std::to_string(me.arrows) + " piler"); y += 26; }
     if (!tall) {
         float rx = r.x + 22 + fh * .74f + 10 + 3 * (s + 8) + 14, rw = r.x + r.width - 22 - rx; if (rw < 120) return;
@@ -108,7 +109,7 @@ void Ui::Impl::loadout(Pane& p, Rectangle r, int slot, bool sell) {
     if (!me.relics.empty() && y < r.y + r.height - 30) relicRow(d, {x, y + 8}, w, me.relics, 38, false, &p);
 }
 void Ui::Impl::rewardOrShop(Pane& p, int view) {
-    const RunState& r = c->st->run; int slot = p.player; const PlayerSlot& me = r.players[slot]; bool shop = r.phase == RP_INTERMISSION; bool wide = p.dc.W >= 1150;
+    const RunState& r = c->st->run; int slot = p.player; const PlayerSlot& me = r.players[slot]; bool shop = r.phase == RP_INTERMISSION; bool wide = p.dc.W >= 1300;
     beginPane(p, key(shop ? "shop" : "reward")); const Dc& d = p.dc; d.rect({0, 0, d.W, d.H}, alpha(INK, .42f * easeOut(p.open * 3)));
     float e = easeOut(p.open * 2.2f); auto& h = hud[view];
     float x0 = wide ? std::max(40.f, d.W / 2 - 760) : 24, x1 = d.W - x0, top = 92 + (1 - e) * 60; p.dc.a = saturate(p.open * 4);
@@ -209,7 +210,7 @@ void Ui::Impl::lobby(Pane& p, int view) {
 void Ui::Impl::endScreen(Pane& p, int view) {
     const RunState& r = c->st->run; bool won = r.phase == RP_VICTORY; int slot = p.player; const PlayerSlot& me = r.players[slot]; beginPane(p, key(won ? "won" : "lost")); const Dc& d = p.dc; bool wide = d.W >= 1150; (void)view;
     float t = p.open - (won ? 1.2f : .6f); d.rect({0, 0, d.W, d.H}, alpha(INK, .55f * saturate(p.open))); if (t < 0) { p.cur.clear(); endPane(p); return; }
-    float w = wide ? 800 : d.W - 40, hh = std::min(d.H - 40, wide ? 860.f : 850.f), e = easeBack(t * 1.8f), x = wide ? d.W / 2 - w / 2 - 130 : 20, y = d.H / 2 - hh / 2 + (1 - e) * 160; p.dc.a = saturate(t * 4);
+    float w = wide ? 800 : d.W - 40, hh = std::min(d.H - (wide ? 40 : 112), 860.f), e = easeBack(t * 1.8f), x = wide ? d.W / 2 - w / 2 - 130 : 20, y = (wide ? d.H : d.H - 78) / 2 - hh / 2 + (1 - e) * 160; p.dc.a = saturate(t * 4);
     d.sheet({x, y, w, hh}, 50); Rectangle in{x + 24, y + 24, w - 48, hh - 48}; d.frame(in, 4, 70); float cx = x + w / 2, yy = y + 84;
     d.text(F_ITALIC, 20, {cx, yy - 18}, won ? "En ny og nesten utrolig vise om" : "En ny og sandferdig vise om", INK, AL_CENTER);
     d.fit(F_BLACK, wide ? 58.f : 48.f, {cx, yy + 38}, w - 180, joinNames(r), INK, AL_CENTER); yy += 74;
@@ -233,7 +234,7 @@ void Ui::Impl::endScreen(Pane& p, int view) {
     }
     d.text(F_ITALIC, 17, {cx, y + hh - 46}, "Trykt i Gropa. Pris: to skilling og en finger.", alpha(INK, .8f), AL_CENTER);
     // ---- what now
-    float bw = wide ? 270.f : (w - 40) / 2, bx = wide ? x + w + 34 : x + 10, byy = wide ? d.H / 2 - 60 : y + hh - 128; Dc keep = p.dc; p.dc.a = saturate((t - 1) * 2);
+    float bw = wide ? 270.f : (w - 40) / 2, bx = wide ? x + w + 34 : x + 10, byy = d.H / 2 - 60; Dc keep = p.dc; p.dc.a = saturate((t - 1) * 2);
     if (t > .6f) {
         if (wide) {
             if (won && button(p, "endless", {bx, byy - 74, bw, 58}, me.ready ? "Venter" : "Slåss videre", true, true)) meta(slot, MC_READY, me.ready ? 2 : 1);

@@ -67,6 +67,7 @@ struct Ui::Impl {
     int stampSeed = 1; bool debugNoInput = false;
 
     // widgets.cpp
+    bool inFight = false;    // only the HUD follows the user's scale, full pages always fill the sheet
     void setupPane(Pane& p, Rectangle px, bool mouse, int pad, bool keys);
     void beginPane(Pane& p, uint64_t screen);
     void endPane(Pane& p);

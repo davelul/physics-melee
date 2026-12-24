@@ -63,7 +63,7 @@ void Ui::Impl::woundMan(const Dc& d, V2 feet, float h) {
     struct St { WeaponClass cls; int nth; V2 hit; float ang, size; const char* label; };      // ang: direction the weapon comes from, 0 = from above, clockwise
     static const St S_[] = {
         {WC_SPEAR, 0, {-.10f, 1.10f}, -1.12f, .95f, "Tarmslyng"}, {WC_SWORD2H, 0, {.03f, 1.70f}, 1.08f, .72f, "Kløyvd"}, {WC_AXE1H, 1, {-.27f, 1.36f}, -.55f, .46f, "Armløs"},
-        {WC_DAGGER, 0, {.09f, 1.38f}, .98f, .34f, "Hjertestukket"}, {WC_MACE1H, 2, {.115f, .52f}, 1.42f, .46f, "Knust kne"}, {WC_SWORD1H, 2, {-.10f, .74f}, -1.35f, .56f, "Halt"},
+        {WC_DAGGER, 0, {.09f, 1.38f}, .98f, .34f, "Hjertestukket"}, {WC_MACE1H, 2, {.115f, .52f}, 1.42f, .46f, "Knust kne"}, {WC_SWORD1H, 2, {-.10f, .74f}, -1.35f, .68f, "Halt"},
         {WC_POLEARM, 0, {.15f, .98f}, 1.62f, .95f, "Todelt"}};
     FigPart f[PART_COUNT]; f[P_BELLY].wounds.push_back({{.0f, .0f}, .1f, .09f, Wound::GASH}); f[P_THIGH_L].wounds.push_back({{0, .02f}, .3f, .06f, Wound::GASH}); f[P_CHEST].wounds.push_back({{-.1f, .05f}, .8f, .05f, Wound::GASH}); f[P_SHIN_R].wounds.push_back({{0, .16f}, 0, .06f, Wound::CRUSH});
     f[P_LARM_R].wounds.push_back({{0, .02f}, .2f, .04f, Wound::GASH});
@@ -151,7 +151,7 @@ bool Ui::Impl::settingsSheet(Pane& p, Rectangle r) {
     auto head = [&](const char* t) { y += 8; d.text(F_BLACK, 26, {x, y + 24}, t); d.line({x + d.textW(F_BLACK, 26, t) + 14, y + 17}, {x + w, y + 17}, 1.4f, alpha(INK, .6f)); y += 32; };
     head("Hånd"); ch |= slider(p, "ms", row(), "Musefart", s->mouseSens, .2f, 3, pct(s->mouseSens)); ch |= slider(p, "bs", row(), "Klingefart", s->bladeSens, .3f, 2.5f, pct(s->bladeSens)); ch |= toggle(p, "iy", row(), "Snu opp og ned", s->invertY);
     head("Øre"); ch |= slider(p, "v0", row(), "Alt", s->master, 0, 1, pct(s->master)); ch |= slider(p, "v1", row(), "Musikk", s->music, 0, 1, pct(s->music)); ch |= slider(p, "v2", row(), "Lyder", s->sfx, 0, 1, pct(s->sfx));
-    head("Øye"); ch |= choice(p, "q", row(), "Kvalitet", s->quality, {"Enkel", "God", "Praktfull"}); ch |= slider(p, "sh", row(), "Skjermristing", s->shake, 0, 1.5f, pct(s->shake)); ch |= slider(p, "us", row(), "Størrelse på skrift og figurer", s->uiScale, .75f, 1.3f, pct(s->uiScale));
+    head("Øye"); ch |= choice(p, "q", row(), "Kvalitet", s->quality, {"Enkel", "God", "Praktfull"}); ch |= slider(p, "sh", row(), "Skjermristing", s->shake, 0, 1.5f, pct(s->shake)); ch |= slider(p, "us", row(), "Tall og figurer i kamp", s->uiScale, .75f, 1.3f, pct(s->uiScale));
     ch |= toggle(p, "go", row(), "Blod og innmat", s->gore); ch |= toggle(p, "fs", row(), "Fullskjerm", s->fullscreen);
     if (ch) out->settingsChanged = true;
     bool back = button(p, "back", {r.x + r.width / 2 - 100, r.y + r.height - 74, 200, 48}, "Tilbake") || p.nav.back;
