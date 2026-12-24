@@ -10,7 +10,7 @@
 constexpr float SIM_DT = 1.0f / 120.0f;
 
 // Shoulder the third-person camera orbits around; the simulation needs it to aim bows at the crosshair.
-constexpr float CAM_HEIGHT = 1.60f, CAM_SIDE = .42f;
+constexpr float CAM_HEIGHT = 1.68f, CAM_SIDE = .60f;
 inline Vector3 cameraPivot(const Vector3& feet, float height, float yaw) {
     return feet + Vector3{0, CAM_HEIGHT * height / 1.8f, 0} + yawRight(yaw) * CAM_SIDE;
 }

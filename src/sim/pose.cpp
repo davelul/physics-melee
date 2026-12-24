@@ -344,7 +344,7 @@ void computePose(const PoseInput& in, Xform out[PART_COUNT]) {
         else if (side && in.left && weaponDef(in.left->def).twoHanded) { held = in.left; gripY = offhandY(weaponDef(in.left->def), in.left->x, sj, k); }
         const bool xbow = held && weaponDef(held->def).cls == WC_CROSSBOW;
         Vector3 hand, handUp, along;                     // centre of the fist, thumb-side axis, knuckle direction
-        Vector3 elbowDir = UP * -1.f + r * (sg * .55f) - f * .35f;
+        Vector3 elbowDir = UP * -1.f + r * (sg * .30f) - f * .40f;
         bool solid = false;
         if (held) {
             hand = held->x.apply({0, gripY, xbow && gripY <= 0 ? -.02f : 0.f});

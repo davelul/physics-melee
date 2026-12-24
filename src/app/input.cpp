@@ -212,7 +212,7 @@ Camera3D LocalPlayer::camera(const GameState& st, float alpha, float dt) {
     Vector3 pivot = head + r * out;
 
     // ---- distance ----
-    float want = own ? 2.35f + std::max(0.f, reach - .8f) * .85f + std::min(run, 6.5f) * .05f : a ? 3.6f : 4.4f;
+    float want = own ? 2.65f + std::max(0.f, reach - .8f) * .85f + std::min(run, 6.5f) * .05f : a ? 3.6f : 4.4f;
     if (flat) want += .5f;
     if (aiming) want = 1.75f;
     want = std::min(want, 4.6f);
