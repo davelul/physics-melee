@@ -155,7 +155,8 @@ void NetTransport::flush() { enet_host_flush(im->h); }
 void NetTransport::disconnect(int peer, uint32_t data, bool later) {
     if (ENetPeer* p = im->peer(peer)) later ? enet_peer_disconnect_later(p, data) : enet_peer_disconnect(p, data);
 }
-void NetTransport::close(uint32_t data) {
+void NetTransport::close(uint32_t data, const std::vector<uint8_t>& farewell) {
+    for (int r = 0; r < 4; r++) { for (size_t k = 0; k < im->h->peerCount; k++) send((int)k, false, farewell); flush(); }
     for (size_t k = 0; k < im->h->peerCount; k++)
         if (im->h->peers[k].state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_now(&im->h->peers[k], data);
     enet_host_flush(im->h);

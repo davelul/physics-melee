@@ -31,7 +31,8 @@ public:
     void send(int peer, bool reliable, const std::vector<uint8_t>& d);
     void flush();
     void disconnect(int peer, uint32_t data, bool afterQueued);   // afterQueued: deliver pending reliable data first
-    void close(uint32_t data);                                    // tells every peer once, at once
+    // Disconnects everyone without waiting for answers; `farewell` goes out four times since any of it may be lost.
+    void close(uint32_t data, const std::vector<uint8_t>& farewell);
     float rtt(int peer) const;                                    // ms
     std::string peerText(int peer) const;
     // Datagrams that are not ENet's (LAN discovery). Return true if consumed; put a reply in `reply` to answer.

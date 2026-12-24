@@ -148,7 +148,7 @@ int main() {
     printf("fight: %u splits on the host, %u seen by client 1; client %.2f ms/frame (worst %.1f)\n", splits, cSplits, clientMs * 1000 / frames, worstClient * 1000);
     printf("bandwidth to client 1: %.1f KB/s on the wire; ping %.0f ms\n", kbs, cl[0]->ping());
     printf("others: mean error against the host at the shown tick %.1f mm, worst %.0f mm, largest step per frame %.0f mm; own body shown %.0f ms old\n", err / (double)nErr * 1000, errMax * 1000, stepErr * 1000, nOwn ? ownAge / (float)nOwn * 1000 : -1.f);
-    CHECK(kbs < 62, "%.1f", kbs);
+    CHECK(kbs < 60, "%.1f", kbs);
     CHECK(err / (double)nErr < .04, "mean error");
     CHECK(cSplits + 6 >= splits && splits > 5, "%u of %u", cSplits, splits);
     CHECK(!backwards, "time ran backwards %d times", backwards);

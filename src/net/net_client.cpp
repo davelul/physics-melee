@@ -93,7 +93,7 @@ std::unique_ptr<NetClient> NetClient::connect(const std::string& hostname, uint1
     if (im.status == FAILED) { if (error) *error = im.error; return nullptr; }
     return c;
 }
-NetClient::~NetClient() { if (im && im->net) im->net->close(NR_LEFT); }
+NetClient::~NetClient() { if (im && im->net) im->net->close(NR_LEFT, {NM_LEAVE}); }
 NetClient::Status NetClient::status() const { return im->status; }
 std::string NetClient::error() const { return im->error; }
 void NetClient::poll(float) {   // the network runs on real time; a clamped or fixed frame time would drift

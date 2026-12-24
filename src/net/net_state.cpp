@@ -123,7 +123,7 @@ static_assert(SIM_DT > .999 / TICK_RATE && SIM_DT < 1.001 / TICK_RATE);
 constexpr float BLEED_RANGE = .5f;                 // litres/s that map to 255
 constexpr size_t MAX_CUTS = 200, MAX_DENTS = 200;
 constexpr size_t SNAP_PAYLOAD = 1150;              // stays below every sane MTU with headers
-constexpr size_t SNAP_BUDGET = 1600, SNAP_HARD = 3000;   // bytes per 30 Hz snapshot: soft for debris, hard for everything
+constexpr size_t SNAP_BUDGET = 1550, SNAP_HARD = 3000;   // bytes per 30 Hz snapshot: soft for debris, hard for everything
 
 uint32_t fnv(const uint8_t* d, size_t n, uint32_t h = 2166136261u) { for (size_t k = 0; k < n; k++) h = (h ^ d[k]) * 16777619u; return h; }
 
@@ -166,10 +166,11 @@ template <class S> void ioBig(S& s, float& v) {   // float, bit exact; the reade
     if constexpr (S::reading) { memcpy(&v, &q, 4); if (!std::isfinite(v)) v = 0; }
 }
 
-// An actor with all limbs still in place. A limb's position follows from its parent through the joint, so only the few
-// millimetres of slack are sent: 0 = 3 bits per axis, 1 = 5 bits, 2 = 9 bits, 3 = absolute.
-constexpr int ROT_PART = 10, ROT_BODY = 12;
-constexpr int SLACK_BITS[3] = {3, 5, 9};
+// An actor with the limbs it still has. A limb's position follows from its parent through the joint, so only the slack
+// is sent. Class 0 = under 2 mm: nothing (errors do not add up, each guess is compared with the true position),
+// 1 = 4 bits per axis, 2 = 8 bits, 3 = absolute.
+constexpr int ROT_PART = 9, ROT_BODY = 12;
+constexpr int SLACK_BITS[3] = {0, 4, 8};
 struct ActorPose {
     Vector3 pos{}; float yaw = 0, pitch = 0; Vector2 blade{}; float draw = 0;
     float hp = 1, blood = 1, stamina = 1, pain = 0, poise = 1;
@@ -209,14 +210,14 @@ template <class S> void ioActorParts(S& s, ActorPose& a, const BodyDef* body) {
                 Vector3 e = a.part[k].pos - guess;
                 int32_t top = 0;
                 for (int c = 0; c < 3; c++) { d[c] = mm((&e.x)[c]); top = std::max(top, std::abs(d[c])); }
-                cls = top < 4 ? 0 : top < 16 ? 1 : top < 256 ? 2 : 3;
+                cls = top <= 2 ? 0 : top < 8 ? 1 : top < 128 ? 2 : 3;
             }
         }
         if (chained) s.bits(cls, 2);
         if (cls == 3 || !chained) {
             RawPos p = toRaw(a.part[k].pos); ioRaw(s, p); got[k].pos = fromRaw(p);
         } else {
-            for (auto& c : d) s.sbits(c, SLACK_BITS[cls]);
+            if (cls) for (auto& c : d) s.sbits(c, SLACK_BITS[cls]); else for (auto& c : d) c = 0;
             got[k].pos = guess + Vector3{(float)d[0], (float)d[1], (float)d[2]} * .001f;
         }
         if constexpr (S::reading) a.part[k] = got[k];
@@ -486,7 +487,8 @@ void StateSource::snapshot(Peer& p, const GameState& st, uint16_t own, bool ownO
         order.push_back({r.must ? 1e6f + e.prio + (r.owner == own ? 1e6f : 0) : e.prio, k});
     }
     std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
-    size_t total = 0;
+    size_t total = 0, repay = ownOnly ? 0 : std::min<size_t>(p.debt, 500);   // bursts of STATE take room from debris
+    p.debt -= repay;
     auto open = [&](bool withRun) {
         auto& d = packets.emplace_back(); ByteWriter w(d);
         auto& l = p.log[++p.seq & 255];
@@ -497,7 +499,7 @@ void StateSource::snapshot(Peer& p, const GameState& st, uint16_t own, bool ownO
     if (!ownOnly) open(p.fullCount % 8 == 1);   // even an empty one keeps the client's clock right
     for (auto& [prio, k] : order) {
         const Rec& r = recs[k];
-        if (!ownOnly && total + r.len > (r.must ? SNAP_HARD : SNAP_BUDGET)) continue;
+        if (!ownOnly && total + r.len > (r.must ? SNAP_HARD : SNAP_BUDGET - repay)) continue;
         if (packets.empty() || packets.back().size() + r.len > SNAP_PAYLOAD) open(false);
         auto& d = packets.back();
         d.insert(d.end(), recBytes.begin() + r.at, recBytes.begin() + r.at + r.len);

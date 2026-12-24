@@ -127,6 +127,7 @@ struct NetServer::Impl {
         else if (!p.joined) reject(e.peer, NR_BAD_DATA);
         else if (type == NM_INPUT) input(e.peer, r);
         else if (type == NM_META) meta(e.peer, r);
+        else if (type == NM_LEAVE) { net->disconnect(e.peer, NR_LEFT, false); leave(e.peer); }
         else strike(e.peer);
     }
     bool lanQuestion(const uint8_t* d, size_t n, std::vector<uint8_t>& reply) {
@@ -143,7 +144,9 @@ struct NetServer::Impl {
         reply.resize(LAN_PACKET);
         return true;
     }
-    void broadcast(bool sure, int except = -1) { for (int k = 0; k < PEERS; k++) if (peers[(size_t)k].joined && k != except) net->send(k, sure, buf); }
+    void broadcast(bool sure, int except = -1) {
+        for (int k = 0; k < PEERS; k++) if (auto& p = peers[(size_t)k]; p.joined && k != except) { net->send(k, sure, buf); p.view.debt = std::min<size_t>(p.view.debt + buf.size(), 4000); }
+    }
 };
 
 std::unique_ptr<NetServer> NetServer::open(Host& host, uint16_t port, std::string* error) {
@@ -161,7 +164,7 @@ std::unique_ptr<NetServer> NetServer::open(Host& host, uint16_t port, std::strin
 }
 NetServer::~NetServer() {
     if (!im || !im->net) return;
-    im->net->close(NR_CLOSED);
+    im->net->close(NR_CLOSED, {NM_REJECT, NR_CLOSED});
     for (int k = 0; k < PEERS; k++) im->leave(k);
 }
 void NetServer::poll() {

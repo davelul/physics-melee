@@ -17,7 +17,7 @@
 
 constexpr uint16_t NET_PROTOCOL = 1;
 constexpr double TICK_RATE = 120;
-enum NetMsg : uint8_t { NM_HELLO = 1, NM_META, NM_INPUT, NM_WELCOME, NM_REJECT, NM_STATE, NM_SNAP, NM_FX };
+enum NetMsg : uint8_t { NM_HELLO = 1, NM_META, NM_INPUT, NM_WELCOME, NM_REJECT, NM_STATE, NM_SNAP, NM_FX, NM_LEAVE };
 enum NetRejectCode : uint8_t { NR_NONE, NR_FULL, NR_VERSION, NR_CONTENT, NR_CLOSED, NR_KICKED, NR_LEFT, NR_BAD_DATA, NR_COUNT };
 const char* netRejectText(uint8_t code);     // Norwegian
 
@@ -55,6 +55,7 @@ public:
         std::array<Sent, 256> log;
         uint16_t seq = 0;
         uint32_t gen = 0, fullCount = 0;
+        size_t debt = 0;            // bytes sent as STATE that the snapshots have not made room for yet
     };
 
     void collect(const GameState& st);                                 // once per frame, before the app clears st.events
