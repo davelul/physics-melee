@@ -81,6 +81,11 @@ private:
 };
 
 // ------------------------------------------------------------------------------- client
+// Two clocks. The world is shown 75-250 ms behind the newest snapshot (adapts to jitter), interpolated, and STATE batches
+// are applied when that clock reaches their tick, so a limb comes off exactly where it was cut. The player's own fighter
+// and held weapon run on a second clock only 20-120 ms behind, fed by 60 Hz snapshots and a short extrapolation: the blade
+// answers sooner, at the price that it is shown slightly ahead of the enemies it meets. The blade is not predicted
+// locally, since only the host's physics knows what it hits. Something that changes clock (a dropped sword) glides over.
 class Replica {
 public:
     Replica();
