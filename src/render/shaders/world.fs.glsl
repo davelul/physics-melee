@@ -332,7 +332,7 @@ void main() {
 #ifdef DYN
     if (inv) want = want * .92 - .04;
 #else
-    if (inv) want = min(want * .62 - .06, .52);      // scenery stays dark so that the lit figures carry the picture
+    if (inv) want = min(want * .56 - .07, .44);      // scenery stays dark so that the lit figures carry the picture
 #endif
     float k = engrave(hp, U1, U2, U3, ln, lv, px, want, sp * (1. + .25 * fog));
     float block = smoothstep(.34, .42, D + (nz(hp * 7.) - .5) * .05);        // the second woodblock

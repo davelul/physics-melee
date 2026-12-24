@@ -23,7 +23,7 @@ vec3 sky(vec3 dir) {
     float want = inv ? mix(.10, .52, cl * (1. - under)) : D;
     float w = want * .95 + pr * .34, k = w <= 0. ? 0. : barAA(d / fw, w * .5 / fw);
     { float x2 = (az * .8 + el * .7 + (f - hv) * .15) / s, f3 = max(fwidth(x2), 1e-3), w2 = (want - .42) * 1.1 + pr * .2; if (w2 > 0. && f3 < .9) k = max(k, barAA(abs(fract(x2) - .5) / f3, w2 * .5 / f3)); }
-    k = max(k, (inv ? .35 : .8) * smoothstep(1.9 * ls, .7 * ls, abs(f - hv) / max(fwidth(f), .0006)) * smoothstep(.0003, .0010, fwidth(f)) * step(.25, nz(q * 9.)) * fine);             // scalloped cloud edge
+    if (!inv) k = max(k, .8 * smoothstep(1.9 * ls, .7 * ls, abs(f - hv) / max(fwidth(f), .0006)) * smoothstep(.0003, .0010, fwidth(f)) * step(.25, nz(q * 9.)) * fine);             // scalloped cloud edge
     // rays of glory
     vec3 sx = normalize(cross(sunD, vec3(0., 1., .01))), sy = cross(sx, sunD);
     float ra = atan(dot(dir, sx), dot(dir, sy)), n = 88., rx = abs(fract(ra / 6.2832 * n) - .5), ri = floor(ra / 6.2832 * n);
