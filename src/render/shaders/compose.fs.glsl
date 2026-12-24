@@ -40,7 +40,7 @@ vec3 sky(vec3 dir) {
         if (h > .80) k = max(k, (max(barAA(abs(st.x) / ps, .5) * smoothstep(.09, .02, abs(st.y)), barAA(abs(st.y) / ps, .5) * smoothstep(.09, .02, abs(st.x)))) * tw * (1. - cl));
     } else { k = max(k, disc); if (sa < .066) k = barAA(abs(sa - .058) / px, .5 * ls); }
     vec3 base = inv ? uPaper.rgb : mix(uPaper.rgb, uPaper.rgb * uTone.rgb, uTone.w * .45 * smoothstep(.36, .42, D));
-    vec3 c = mix(base, uInk.rgb, sat(k) * (inv ? .55 : .50));
+    vec3 c = mix(base, uInk.rgb, sat(k) * (inv ? .50 : .43));
     return mix(uFog.rgb, c, smoothstep(-.02, .16, el) * .92);
 }
 

@@ -248,8 +248,8 @@ void main() {
     } else if (surf == 3) { alb = .34; D += .18 * smoothstep(.55, .75, nz(hp * 60.)); sp *= .95; }   // leather
     else if (surf == 6) { base = mix(paper, vec3(.97, .93, .82), .7); D = D * .8; }                  // bone
     else if (surf == 10) {                        // ---- hair: strands
-        float az = atan(hp.x, hp.z + .02) * .1 + (nz(hp * vec3(16., 9., 16.)) - .5) * .035;
-        extra = strokes(vec3(az, 0., 0.), vec3(1., 0., 0.), vec3(0., 0., 1.), vec3(0., 0., 1.), px, .50 + .35 * D + .3 * (nz(hp * 40.) - .5), sp * .9);
+        float az = abs(atan(hp.x, hp.z + .02)) * .1 + (nzs(hp * vec3(22., 11., 22.)) - .5) * .040;
+        extra = strokes(vec3(az, 0., 0.), vec3(1., 0., 0.), vec3(0., 0., 1.), vec3(0., 0., 1.), px, .42 + .40 * D + .5 * (nz(hp * vec3(45., 14., 45.)) - .5), sp * 1.45);
         D = D * .5;
     } else if (surf == 11) {                      // ---- stone
 #ifndef DYN
@@ -370,7 +370,7 @@ void main() {
     }
 #else
     if (blood > .01 || rim > .01) {
-        vec3 bcol = bm.rgb * (inv ? 1.25 : 1.);
+        vec3 bcol = bm.rgb * (inv ? 1.25 : 1.12);
         float fresh = smoothstep(.30, .62, bcol.r);
         float lit = sat(ndl * .5 + .5) * (.7 + .3 * shadow);
         vec3 bc = bcol * (.55 + .55 * lit) * mix(1.12, .82, thick);

@@ -171,7 +171,7 @@ void Renderer::Impl::paletteToFrame() {
     fb.ink = v4(pal.ink, pal.fogDist);
     fb.tone = v4(pal.tone, pal.toneAmount);
     fb.fog = v4(pal.fog, pal.sky);
-    fb.blood = v4(pal.blood, (float)builtQuality);
+    fb.blood = v4(r.settings.gore ? pal.blood : pal.ink * .9f + pal.paper * .1f, (float)builtQuality);
 }
 void Renderer::Impl::stampBlood(const FrameInput& in) {
     static std::vector<SplatInst> fl;
@@ -237,7 +237,7 @@ void Renderer::Impl::shadowPass(const FrameInput&) {
 }
 void Renderer::Impl::setItemUniforms(Program& p, const DrawItem& d, float fade) {
     glUniformMatrix4fv(p["uModel"], 1, GL_FALSE, MatrixToFloatV(d.m).v);
-    glUniform4f(p["uObj"], d.objId, d.lineId, fade, d.bloody);
+    glUniform4f(p["uObj"], d.objId, d.lineId, fade, r.settings.gore ? d.bloody : 0);
     glUniform4fv(p["uBind"], 1, &d.bind.x);
     glUniform4fv(p["uScale"], 1, &d.scale.x);
     glUniform4f(p["uMisc"], d.seed, d.clipY, d.bend, (float)d.flags);

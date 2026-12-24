@@ -87,7 +87,7 @@ void Renderer::Impl::gather(const FrameInput& in) {
         }
         d.anat = bodyShape(body, p.part);
         d.mood = !a ? 0 : std::clamp(a->team == TEAM_ENEMIES ? -.7f + a->pain * 1.6f : -.3f + a->pain, -1.f, 1.f);
-        d.shut = !a || !a->alive || (p.part == P_HEAD && !p.attached) ? .8f : sinf(in.time * .9f + d.seed) > .992f ? 1.f : 0.f;
+        d.shut = !a || !a->alive || (p.part == P_HEAD && !p.attached) ? .8f : sinf(in.time * .9f + d.seed) > .997f ? 1.f : 0.f;
         if (!p.wounds.empty()) {
             auto& e = woundAge[p.id];
             float born = e.seen ? now : now - 2;          // wounds that came with a new half are already bleeding
