@@ -18,13 +18,3 @@ std::shared_ptr<const ArenaDef> buildArena(uint16_t id, uint32_t) {
     return a;
 }
 CpuMesh buildPropMesh(PropType) { return meshBox({.4f, .4f, .4f}, SURF_WOOD); }
-CpuMesh buildWeaponMesh(uint16_t id) {
-    const WeaponDef& d = weaponDef(id);
-    CpuMesh m = meshBox({.022f, (d.length - .08f) * .5f, .005f}, SURF_METAL);
-    CpuMesh out;
-    out.append(m, {{0, .08f + (d.length - .08f) * .5f, 0}, {0, 0, 0, 1}});
-    out.append(meshBox({.1f, .014f, .014f}, SURF_METAL), {{0, .08f, 0}, {0, 0, 0, 1}});
-    out.append(meshBox({.014f, d.twoHanded ? .17f : .09f, .014f}, SURF_LEATHER), {{0, d.twoHanded ? -.1f : -.02f, 0}, {0, 0, 0, 1}});
-    return out;
-}
-CpuMesh buildProjectileMesh(uint16_t) { CpuMesh o; o.append(meshBox({.005f, .35f, .005f}, SURF_WOOD), {{0, -.35f, 0}, {0, 0, 0, 1}}); return o; }
