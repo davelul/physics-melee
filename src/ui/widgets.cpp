@@ -138,20 +138,23 @@ bool Ui::Impl::choice(Pane& p, const char* id, Rectangle r, const std::string& l
     return v != old;
 }
 bool Ui::Impl::field(Pane& p, const char* id, Rectangle r, const std::string& label, std::string& v, int maxBytes, bool address) {
-    const Dc& d = p.dc; uint64_t k = key(id); Hit h = hit(p, k, r); if (h.press) textField = k;
+    const Dc& d = p.dc; uint64_t k = key(id); Hit h = hit(p, k, r); if (h.press) { fieldAll = textField != k; textField = k; }
     if (p.click && p.mouse && !h.hot && textField == k) textField = 0;
     bool on = textField == k && p.focus == k, ch = false; if (textField == k && !on && p.focus) textField = 0;
     d.text(F_ITALIC, 19, {r.x + 2, r.y - 8}, label);
     d.rect(r, PAPER_LT); d.frame(r, on ? 2 : 0, 30);
     if (on && !debugNoInput) {
         auto put = [&](char32_t c) { std::string q = utf8enc(c); if (glyphIndex(c) < 0 && c != ' ') return; if (address && !(c < 128 && (isalnum((int)c) || strchr(".:-_", (int)c)))) return; if ((int)(v.size() + q.size()) <= maxBytes) { v += q; ch = true; } };
-        for (int c; (c = GetCharPressed());) put((char32_t)c);
-        if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) { auto u = utf8(v); if (!u.empty()) { u.pop_back(); v.clear(); for (char32_t c : u) v += utf8enc(c); ch = true; } }
         bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER);
-        if (ctrl && IsKeyPressed(KEY_V)) if (const char* t = GetClipboardText()) { if (address) v.clear(); for (char32_t c : utf8(t)) put(c); ch = true; }
+        if (ctrl && IsKeyPressed(KEY_A)) fieldAll = true;
+        auto wipe = [&] { if (fieldAll) { v.clear(); fieldAll = false; ch = true; } };        // a marked text gives way to what is typed
+        for (int c; (c = GetCharPressed());) if (!ctrl) { wipe(); put((char32_t)c); }
+        if (fieldAll && IsKeyPressed(KEY_BACKSPACE)) wipe();
+        else if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) { auto u = utf8(v); if (!u.empty()) { u.pop_back(); v.clear(); for (char32_t c : u) v += utf8enc(c); ch = true; } }
+        if (ctrl && IsKeyPressed(KEY_V)) if (const char* t = GetClipboardText()) { wipe(); if (address) v.clear(); for (char32_t c : utf8(t)) put(c); ch = true; }
     }
     float sz = 25; std::string sh = v; while (d.textW(F_TEXT, sz, sh) > r.width - 44) sh = utf8enc(0x2026) + sh.substr(4);
-    float w = d.textW(F_TEXT, sz, sh); d.text(F_TEXT, sz, {r.x + 18, r.y + r.height / 2 + 9}, sh);
+    float w = d.textW(F_TEXT, sz, sh); if (on && fieldAll) d.rect({r.x + 15, r.y + 10, w + 6, r.height - 20}, alpha(GILT, .45f)); d.text(F_TEXT, sz, {r.x + 18, r.y + r.height / 2 + 9}, sh);
     if (on && fmodf(g.time, 1) < .6f) d.line({r.x + 22 + w, r.y + 11}, {r.x + 22 + w, r.y + r.height - 11}, 2.4f, BLOOD);
     return ch;
 }

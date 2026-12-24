@@ -21,7 +21,7 @@ void Ui::update(const UiContext& c, Settings& s, UiActions& out) {
     } else {
         const GameState& st = *c.st; RunPhase ph = st.run.phase;
         if (u.menuT > 0) { u.menuT = 0; u.page = Impl::MAIN; }
-        if (ph != u.lastPhase) { u.lastPhase = ph; u.phaseT = 0; for (auto& h : u.hud) { h.practise = false; h.offerFocus = 0; } }
+        if (ph != u.lastPhase) { u.lastPhase = ph; u.phaseT = 0; for (auto& h : u.hud) { h.practise = false; h.offerFocus = 0; if (ph == RP_FIGHT) h.stamps.clear(); } if (ph == RP_FIGHT) u.feed.clear(); }
         u.phaseT += c.dt; u.bannerT += c.dt; u.events(st);
         u.mouseUi = false; const size_t n = std::min(c.views.size(), u.panes.size());
         bool startPressed = false;

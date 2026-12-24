@@ -57,16 +57,15 @@ void Ui::Impl::itemCard(Pane& p, Rectangle r, uint8_t kind, uint16_t id, int cos
         if (!service && !showCost && tw > 170) d.para(F_ITALIC, 17, {tx, y + 21}, tw, t.desc, INK, AL_LEFT, std::max(1, (int)((q.y + q.height - 10 - y - 21) / 20)));
         if (showCost) { std::string s2 = cost ? std::to_string(cost) : "gratis"; d.motif(MO_COIN, {tx + 12, q.y + q.height - 22}, 24); d.text(F_BLACK, 23, {tx + 29, q.y + q.height - 14}, s2, afford ? INK : BLOOD); }
     } else {
-        float ic = compact ? std::min(q.width * .56f, q.height * .5f) : std::min(q.width * .72f, q.height * .36f), y = q.y + (compact ? 14 : 22) + ic / 2;
-        d.item(kind, id, {cx, y}, ic, WHITE, 1 + .05f * hot); y += ic / 2 + (compact ? 22 : 30);
-        d.fit(F_BLACK, compact ? 22.f : 28.f, {cx, y}, q.width - 26, t.name, INK, AL_CENTER); y += compact ? 20 : 24;
+        float ic = std::min(q.width * .72f, q.height * .36f), y = q.y + 22 + ic / 2;
+        d.item(kind, id, {cx, y}, ic, WHITE, 1 + .05f * hot); y += ic / 2 + 30;
+        if (d.textW(F_BLACK, 24, t.name) > q.width - 46 && t.name.find(' ') != std::string::npos) y = d.para(F_BLACK, 23, {cx, y - 8}, q.width - 20, t.name, INK, AL_CENTER, 2) - 4;
+        else { d.fit(F_BLACK, 28, {cx, y}, q.width - 40, t.name, INK, AL_CENTER); y += 24; }
         d.fit(F_TEXT, 17, {cx, y}, q.width - 30, t.kind + (kind <= IK_ARMOR ? " · " + roman(t.tier) : ""), t.cursed ? BLOOD_DK : alpha(INK, .75f), AL_CENTER);
         float foot = showCost ? 44.f : 16.f;
-        if (!compact) {
-            y += 12; d.line({q.x + 34, y}, {q.x + q.width - 34, y}, 1.3f, alpha(INK, .6f)); y += 23; float statH = kind == IK_WEAPON ? 108.f : kind == IK_ARMOR ? 92.f : 0; float room = q.y + q.height - foot - statH - y;
-            d.para(F_ITALIC, 18, {q.x + 20, y}, q.width - 40, t.desc, INK, AL_LEFT, std::max(1, (int)(room / 22) ));
-            if (statH) itemStats(d, {q.x + 20, q.y + q.height - foot - statH, q.width - 40, statH - 4}, kind, id, me);
-        }
+        y += 12; d.line({q.x + 34, y}, {q.x + q.width - 34, y}, 1.3f, alpha(INK, .6f)); y += 23; float statH = kind == IK_WEAPON ? 108.f : kind == IK_ARMOR ? 92.f : 0; float room = q.y + q.height - foot - statH - y;
+        d.para(F_ITALIC, 18, {q.x + 20, y}, q.width - 40, t.desc, INK, AL_LEFT, std::max(1, (int)(room / 22) ));
+        if (statH) itemStats(d, {q.x + 20, q.y + q.height - foot - statH, q.width - 40, statH - 4}, kind, id, me);
         if (showCost) { std::string s2 = cost ? std::to_string(cost) : "gratis"; float w = d.textW(F_BLACK, 27, s2); d.motif(MO_COIN, {cx - w / 2 - 6, q.y + q.height - 26}, 30); d.text(F_BLACK, 27, {cx - w / 2 + 14, q.y + q.height - 16}, s2, afford ? INK : BLOOD); }
     }
     if (taken) {        // sold: a clean cut across the card
@@ -97,7 +96,7 @@ void Ui::Impl::loadout(Pane& p, Rectangle r, int slot, bool sell) {
         if (h.press) meta(slot, MC_EQUIP, k); if (h.hot && wd && sell && p.nav.y) { meta(slot, MC_EQUIP, k, 1); sound(3); }
     }
     y += s + (tall ? 24 : 20); int sh = hotW >= 0 ? hotW : me.activeSlot; if (me.weapons[sh]) { std::string n = weaponDef(me.weapons[sh]).name; if (sell && hotW >= 0) n += "  (selges for " + std::to_string(weaponDef(me.weapons[sh]).cost / 3) + ")"; d.fit(F_BLACK, 23, {x, y}, w, n); }
-    y += 24; bool shoots = false; for (uint16_t q : me.weapons) shoots |= q && rangedWeapon(q); if (shoots) { float ax = tall ? x : x + 3 * (s + 8) - 96, ay = tall ? y : y - 30; d.motif(MO_ARROWS, {ax + 13, ay - 1}, 26); d.text(F_BOLD, 19, {ax + 34, ay + 6}, std::to_string(me.arrows) + " piler"); y += 26; }
+    y += 24; bool shoots = false, bow = false; for (uint16_t q : me.weapons) if (q && rangedWeapon(q)) { shoots = true; bow |= weaponDef(q).cls != WC_THROWN; } if (shoots) { float ax = tall ? x : x + 3 * (s + 8) - 96, ay = tall ? y : y - 30; d.motif(MO_ARROWS, {ax + 13, ay - 1}, 26); d.text(F_BOLD, 19, {ax + 34, ay + 6}, std::to_string(me.arrows) + (bow ? " piler" : " kast")); y += 26; }
     if (!tall) {
         float rx = r.x + 22 + fh * .74f + 10 + 3 * (s + 8) + 14, rw = r.x + r.width - 22 - rx; if (rw < 120) return;
         if (!me.relics.empty()) relicRow(d, {rx, r.y + 44}, rw, me.relics, 36, false, &p); else d.para(F_ITALIC, 18, {rx, r.y + 44}, rw, "Ingen relikvier ennå", alpha(INK, .7f)); return;

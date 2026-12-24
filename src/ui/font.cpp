@@ -267,15 +267,15 @@ float glyphGap(Face f, int a, int b) {
     const Glyph &A = d.g[a], &B = d.g[b];
     // The white area between the letters should look equal, and no two strokes may touch.
     const float want = f == F_BLACK ? 112.f : f == F_BOLD ? 112.f : 118.f, touch = f == F_BLACK ? 48.f : 56.f, deep = 110;
-    float sum = 0, n = 0, near = 1e9f;
+    float sum = 0, n = 0, least = 1e9f;
     for (int k = 0; k < BANDS; k++) {
         float r = A.r[f][k], l = B.l[f][k];
-        for (int j = std::max(0, k - 1); j <= std::min(BANDS - 1, k + 1); j++) near = std::min(near, r + B.l[f][j]);
+        for (int j = std::max(0, k - 1); j <= std::min(BANDS - 1, k + 1); j++) least = std::min(least, r + B.l[f][j]);
         if (r > 1e8f && l > 1e8f) continue;
         float w = k >= 4 && k <= 14 ? 1.f : .25f;
         sum += w * (std::min(r, deep) + std::min(l, deep)); n += w;
     }
-    float g = std::max(want - (n ? sum / n : 0), touch - near);
+    float g = std::max(want - (n ? sum / n : 0), touch - least);
     auto digit = [](char32_t c) { return c >= '0' && c <= '9'; };
     if (digit(A.ch) && digit(B.ch)) g = std::max(g, 60.f);
     if ((digit(A.ch) && (B.ch == '.' || B.ch == ':')) || (digit(B.ch) && (A.ch == '.' || A.ch == ':'))) g = std::max(g, 48.f);   // addresses

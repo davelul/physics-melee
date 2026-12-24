@@ -134,7 +134,7 @@ float Dc::text(Face f, float size, V2 p, const std::string& s, Color col, Align 
 }
 float Dc::fit(Face f, float size, V2 p, float maxW, const std::string& s, Color col, Align al_, float halo, Color hc) const {
     float w = textW(f, size, s); if (w > maxW) size = std::max(size * maxW / w, 13 / S);
-    if (w > maxW && textW(f, size, s) > maxW * 1.02f) {
+    if (w > maxW && size <= 13 / S + .01f && textW(f, size, s) > maxW * 1.02f) {
         auto u = utf8(s); std::string q; do { u.pop_back(); q.clear(); for (char32_t c : u) q += utf8enc(c); q += "…"; } while (u.size() > 1 && textW(f, size, q) > maxW);
         text(f, size, p, q, col, al_, halo, hc); return size;
     }

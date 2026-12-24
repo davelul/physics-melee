@@ -59,7 +59,7 @@ struct Ui::Impl {
     bool mouseUi = true;
     const UiContext* c = nullptr; Settings* s = nullptr; UiActions* out = nullptr;
     std::unordered_map<uint64_t, float> anims;
-    uint64_t textField = 0; float padRepeat[4]{}; V2 lastMouse{};
+    uint64_t textField = 0; bool fieldAll = false; float padRepeat[4]{}; V2 lastMouse{};
     // presentation state fed by events
     std::string bannerText; float bannerT = 99; RunPhase lastPhase = RP_LOBBY; float phaseT = 0;
     std::map<uint32_t, int> lastHitter;           // victim actor -> player slot
