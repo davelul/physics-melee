@@ -129,7 +129,7 @@ void LocalPlayer::feel(const GameState& st, const Actor* me) {
     const Vector3 f = yawForward(yaw), r = yawRight(yaw);
     const WeaponEntity* w[2] = {st.weapon(me->weapon[0]), st.weapon(me->weapon[1])};
     auto mine = [&](uint32_t id) { return id && (id == me->weapon[0] || id == me->weapon[1]); };
-    auto near = [&](Vector3 p) {                                    // was it my blade?
+    auto byMe = [&](Vector3 p) {                                    // was it my blade?
         for (auto* e : w) if (e) {
             Vector3 q = e->x.inv(p); float L = weaponDef(e->def).length; q.y -= std::clamp(q.y, 0.f, L);
             if (length(q) < .32f) return true;
@@ -143,12 +143,12 @@ void LocalPlayer::feel(const GameState& st, const Actor* me) {
         case EV_CUT: case EV_STAB: case EV_CRUSH: case EV_ARMOR_HIT: {
             const Piece* p = st.piece(e.a); float m = std::min(1.f, .15f + e.mag / 260);
             if (p && p->actor == me->id) { if (m > got) got = m, dirGot = normalize(e.dir); }
-            else if (near(e.pos) && m > hits) hits = m, dirHit = normalize(e.dir);
+            else if (byMe(e.pos) && m > hits) hits = m, dirHit = normalize(e.dir);
             break;
         }
         case EV_CLASH: if (mine(e.a) || mine(e.b)) { float m = std::min(1.f, e.mag / 220); if (m > .06f) add(.10f + .28f * m), push(normalize(e.dir), -.5f * m); } break;
         case EV_BLOCK: if (mine(e.a)) add(.22f), push(normalize(e.dir), .9f); else if (mine(e.b)) add(.16f); break;
-        case EV_DISMEMBER: if (e.a == me->id) add(.55f); else if (near(e.pos)) add(.16f); break;
+        case EV_DISMEMBER: if (e.a == me->id) add(.55f); else if (byMe(e.pos)) add(.16f); break;
         case EV_EXPLOSION: { float d = length(e.pos - feet); add(std::clamp(1.25f - d / 9, 0.f, 1.f)); if (d < 7) push(normalize(feet - e.pos), 2 * (1 - d / 7)); break; }
         case EV_KICK: if (e.a == me->id) add(.14f); break;
         case EV_LAND: if (e.a == me->id) add(std::min(.35f, e.mag * .05f)), kickV.y -= std::min(1.2f, .3f + e.mag * .15f); break;
