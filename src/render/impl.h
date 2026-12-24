@@ -23,7 +23,8 @@ struct DrawItem {
     float objId = 0, lineId = 0, bloody = 0, seed = 0, clipY = 1e9f, bend = 0;
     V4 bind{0, 0, 0, -1}, scale{1, 1, 1, 0}, tint{};
     int flags = 0, player = -1;             // player slot that owns it (fades when the camera is close)
-    float maxFade = 1;
+    float maxFade = 1, mood = 0, shut = 0;
+    AnatShape anat{};
     const Piece* piece = nullptr;
     bool castShadow = true;
 };

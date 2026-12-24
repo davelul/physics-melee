@@ -122,6 +122,10 @@ void Renderer::Impl::loadShadow(int size) {
 
 void Renderer::loadArena(uint16_t id, uint32_t seed) {
     auto& I = *im;
+    GLint fbo; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    rlDrawRenderBatchActive();
+    I.buildPrograms();          // here rather than in the first frame: compiling takes a moment
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo); glUseProgram(0);
     I.arena = buildArena(id, seed);
     I.pal = palette(I.arena->paper);
     I.pool.release(I.arenaMesh);
@@ -238,6 +242,7 @@ void Renderer::Impl::setItemUniforms(Program& p, const DrawItem& d, float fade) 
     glUniform4fv(p["uScale"], 1, &d.scale.x);
     glUniform4f(p["uMisc"], d.seed, d.clipY, d.bend, (float)d.flags);
     glUniform4fv(p["uTint"], 1, &d.tint.x);
+    if (d.bind.w >= 0) { glUniform4fv(p["anat_u"], 3, &d.anat.u[0].x); glUniform2f(p["uFace"], d.mood, d.shut); }
     int nw = 0, nc = 0;
     if (d.piece && r.settings.gore) {
         V4 w[MAX_WOUNDS * 4], c[6];

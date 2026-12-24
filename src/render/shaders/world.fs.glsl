@@ -12,6 +12,7 @@ uniform vec4 uBind;   // reference part centre, part index or -1
 uniform vec4 uScale;  // body scale, cloth variant
 uniform vec4 uMisc;   // seed, clip height, bow bend, flags
 uniform vec4 uTint;   // rgb, w = strength
+uniform vec2 uFace;   // mood, eyes shut
 uniform int uNW, uNC;
 uniform vec4 uW[32];  // 4 per wound: tip+kind, dir+depth, edge+halfLen, width+age+seed
 uniform vec4 uC[6];   // cut planes
@@ -98,31 +99,6 @@ float bloodMask(vec3 p, vec3 n) {
     return m;
 }
 
-// Ink features of a face. q = metres from the head centre in the reference body.
-float faceInk(vec3 q, float px, inout float D) {
-    if (q.z < .01) return 0.;
-    float ax = abs(q.x), k = 0., s = max(px, .0012);
-    vec2 e = vec2(ax - .031, q.y - .022);
-    float almond = abs(e.y) - .0105 * sqrt(max(0., 1. - e.x * e.x / (.019 * .019)));
-    float brow = abs(q.y - .046 - .010 * (ax - .02) / .03 + 6. * (ax - .032) * (ax - .032));
-    if (abs(e.x) < .0185) {
-        k = max(k, smoothstep(s * 1.1, s * .4, abs(almond)) * step(-.004, e.y) );
-        k = max(k, smoothstep(s, s * .3, abs(almond)) * .7);
-        k = max(k, smoothstep(.0062, .0052, length(e + vec2(0., -.001))) * step(almond, 0.));
-        if (almond < 0.) D *= .25;
-    }
-    D += .35 * smoothstep(.024, .008, length(e * vec2(1., 1.25)));            // socket
-    if (ax > .010 && ax < .052) k = max(k, smoothstep(.0042, .0022, brow + .003 * nz(q * 500.)));
-    float mouth = abs(q.y + .066 + .012 * cos(q.x * 60.) * .15 + 3. * q.x * q.x * sign(hash1(uMisc.x) - .6));
-    if (ax < .027) k = max(k, smoothstep(s * 1.6, s * .5, mouth));
-    if (ax < .015) D += .3 * smoothstep(.012, .004, abs(q.y + .080));         // under the lip
-    float fold = abs(ax - .022 - .35 * (-.025 - q.y)) + step(-.02, q.y) + step(q.y, -.062);
-    k = max(k, smoothstep(s, s * .4, fold) * .8);
-    if (ax < .013) k = max(k, smoothstep(s * 1.4, s * .5, abs(q.y + .031 - ax * .35)) * step(.004, ax));
-    float crow = abs(q.y - .066 - .003 * sin(ax * 90.)) ;
-    if (ax < .035) k = max(k, smoothstep(s * .8, s * .2, min(crow, abs(q.y - .078))) * .55);
-    return k;
-}
 #endif
 
 void main() {
@@ -181,30 +157,28 @@ void main() {
         }
         hit = k; hh = sat(h / uW[k * 4 + 1].w); hq = q; break;
     }
-    if (hit >= 0) {
-        vec4 A = uW[hit * 4], B = uW[hit * 4 + 1], C = uW[hit * 4 + 2];
-        vec3 N = cross(B.xyz, C.xyz);
-        vec3 wn = normalize(mix(N * -sign(dot(hq - A.xyz, N)) - B.xyz * .5, -B.xyz, step(.96, hh)));
-        vec3 wW = normalize(M * wn);
-        vec3 c = (fl & FL_ARMOR) != 0 ? vec3(.16, .02, .02) : anat_color(toBind(hq), part, gloss);
-        float li = sat(dot(wW, uSun.xyz) * .5 + .5) * mix(1., .35, hh * hh) * (.55 + .45 * shadow);
-        c = mix(c, uBlood.rgb, .25 + .45 * smoothstep(.5, 1., hh));
-        c = wetShade(c, wW, v, li, .8, hq);
-        c = mix(c, ink * .6, strokes(hq, B.xyz, wn, lv, px, .15 + .5 * hh, sp * .8) * .8);
-        oCol = vec4(c, 1.);
-        oId = vec4(octEnc(wW), 250. / 255., uObj.z > .01 ? 1. : objId / 255.);
-        return;
-    }
-    if (surf == 1) {   // ---- fresh cross-section
-        vec3 c = anat_color(bp, part, gloss);
-        float e = 1.5 * px;
-        float lit = sat(ndl * .45 + .55) * (.6 + .4 * shadow);
-        vec3 bn = normalize(n + (vec3(nz(p * 240.), nz(p * 240. + 9.), nz(p * 240. + 17.)) - .5) * .35 * gloss);
-        c = mix(c, uBlood.rgb * .8, smoothstep(.62, .7, nz(p * 70. + uMisc.x) + uObj.w * .12) * .75);
-        c = wetShade(c, bn, v, lit, gloss, p);
-        c = mix(c, vec3(.13, .01, .02), strokes(hp, normalize(vec3(.7, .5, .6)), ln, lv, px, .10 + .42 * (1. - lit), sp) * .8);
-        oCol = vec4(c, 1.);
-        oId = vec4(octEnc(n), lineId / 255., uObj.z > .01 ? 1. : objId / 255.);
+    if (hit >= 0 || surf == 1) {
+        bool cap = hit < 0;
+        vec3 c = vec3(.16, .02, .02);
+        if (cap || (fl & FL_ARMOR) == 0) c = anat_colorB(cap ? bp : toBind(hq), part, anat_B(anat_u[0], anat_u[1], anat_u[2]), px / uScale.y, gloss);
+        vec3 wW = n; float lit, k;
+        if (cap) {            // ---- fresh cross-section
+            lit = sat(ndl * .45 + .55) * (.6 + .4 * shadow);
+            wW = normalize(n + (vec3(nz(p * 240.), nz(p * 240. + 9.), nz(p * 240. + 17.)) - .5) * .35 * gloss);
+            c = mix(c, uBlood.rgb * .8, smoothstep(.66, .74, nz(p * 70. + uMisc.x) + uObj.w * .10) * .6);
+            c = wetShade(c, wW, v, lit, gloss, p);
+            k = strokes(hp, normalize(vec3(.7, .5, .6)), ln, lv, px, .06 + .42 * (1. - lit), sp) * .7;
+        } else {              // ---- walls of a wound
+            vec4 A = uW[hit * 4], B = uW[hit * 4 + 1], C = uW[hit * 4 + 2];
+            vec3 N = cross(B.xyz, C.xyz), wn = normalize(mix(N * -sign(dot(hq - A.xyz, N)) - B.xyz * .5, -B.xyz, step(.96, hh)));
+            wW = normalize(M * wn);
+            lit = sat(dot(wW, uSun.xyz) * .5 + .5) * mix(1., .35, hh * hh) * (.55 + .45 * shadow);
+            c = mix(c, uBlood.rgb, .15 + .45 * smoothstep(.5, 1., hh));
+            c = wetShade(c, wW, v, lit, .8, hq);
+            k = strokes(hq, B.xyz, wn, lv, px, .10 + .5 * hh, sp * .8) * .8;
+        }
+        oCol = vec4(mix(c, vec3(.12, .01, .02), k), 1.);
+        oId = vec4(octEnc(cap ? n : wW), (cap ? lineId : 250.) / 255., uObj.z > .01 ? 1. : objId / 255.);
         return;
     }
 #endif
@@ -281,7 +255,7 @@ void main() {
         float mott = nz(vW * 1.7) * .6 + nz(vW * 6.3) * .4;
         D += (mott - .5) * .30;
         float cr = abs(nz(vW * 2.3 + 11.) + .35 * nz(vW * 9.) - .68), pick = nz(vW * .55 + 5.);
-        extra = smoothstep(.016, .004, cr) * smoothstep(.60, .72, pick) * smoothstep(16., 7., dist) * .8;
+        extra = smoothstep(.016, .004, cr) * smoothstep(.66, .78, pick) * smoothstep(14., 6., dist) * .7;
         // a few pits and ticks of the burin on bare stone
         float tick = nz(vW * vec3(34., 34., 34.)); extra = max(extra, smoothstep(.80, .86, tick) * smoothstep(9., 4., dist) * .7);
 #endif
@@ -293,8 +267,8 @@ void main() {
     D += (1. - min(ao, 1.)) * .75; D -= max(ao - 1., 0.) * .35;
 
 #ifdef DYN
-    D += .30 * pow(1. - nv, 2.5);
-    D = D * .96 - .05;
+    D = D * .84 - .05;
+    D += .26 * pow(1. - nv, 2.5);
     float blood = bloodMask(p, ln);
     if ((fl & FL_WET) != 0) blood = 0.;
     for (int k = 0; k < uNW; k++) {
@@ -320,7 +294,12 @@ void main() {
             float cr = abs(nz(p * 95.) - .5); base = mix(base, vec3(.93, .33, .08), ch * smoothstep(.03, .0, cr) * exp(-uW[k * 4 + 3].y * .35));
         }
     }
-    if (body && part == 3 && (surf == 9 || surf == 0) && (fl & FL_ARMOR) == 0) extra = max(extra, faceInk(bp - vec3(0., 1.65, .01), px / uScale.y, D));
+    if (body && (fl & FL_ARMOR) == 0 && surf != 10) {      // the drawn anatomy: features, folds, seams
+        float key = surf == 9 ? anat_face_ink(bp, uFace.x, uFace.y) : anat_ink(bp, part, surf);
+        key *= smoothstep(.0058, .0022, px / uScale.y);
+        float aa = clamp(px / .0022, .08, .5), line = smoothstep(.55 - aa, .55 + aa, key);
+        extra = max(extra, line); D += key * (1. - line) * .8;
+    }
     if ((fl & FL_FROZEN) != 0) { base = mix(base, vec3(.80, .90, .96), .65); extra = max(extra * .5, smoothstep(.03, .0, abs(nz(hp * 24.) - .5))); D *= .6; }
     if (uTint.w > 0.) base = mix(base, uTint.rgb, uTint.w);
 #else
@@ -356,7 +335,7 @@ void main() {
     if (inv) want = min(want * .62 - .06, .52);      // scenery stays dark so that the lit figures carry the picture
 #endif
     float k = engrave(hp, U1, U2, U3, ln, lv, px, want, sp * (1. + .25 * fog));
-    float block = smoothstep(.34, .42, D + (nz(hp * 7.) - .5) * .10);        // the second woodblock
+    float block = smoothstep(.34, .42, D + (nz(hp * 7.) - .5) * .05);        // the second woodblock
     if (inv) { extra *= 1.; k = max(k * (1. - extra), 0.); base = mix(base, base * .0 + uTone.rgb, uTone.w * (1. - block)); }
     else { k = max(k, extra); base = mix(base, base * uTone.rgb, uTone.w * block); base = mix(base, base * uTone.rgb, .35 * uTone.w * smoothstep(.62, .70, D)); }
 #ifdef DYN

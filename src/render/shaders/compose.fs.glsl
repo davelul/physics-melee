@@ -3,7 +3,7 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNid, uDepth, uAo;
 
-float cloudField(vec3 q, float fine) { return nzs(q * 1.2) * .56 + nzs(q * 2.7 + 4.) * .28 + mix(.5, nzs(q * 5.6 + 9.), fine) * .16; }
+float cloudField(vec3 q, float fine) { return nzs(q * 1.1) * .72 + abs(2. * nzs(q * 2.3 + 4.) - 1.) * .20 + mix(.3, abs(2. * nzs(q * 5.1 + 9.) - 1.), fine) * .10; }
 vec3 sky(vec3 dir) {
     float el = dir.y, az = atan(dir.x, dir.z), t = uCam.w, ls = uScreen.w, px = uScreen.z;
     bool inv = uPaper.w > .5;
@@ -12,7 +12,7 @@ vec3 sky(vec3 dir) {
     // cloud field on a dome, drifting and slowly boiling; the lit side is found by looking a little toward the sun
     vec3 q = vec3(dir.xz / (max(el, 0.) + .30) * 1.35 + vec2(t * .012, t * .005), t * .010);
     float fine = smoothstep(.02, .35, el), f = cloudField(q, fine), f2 = cloudField(q + vec3(sunD.xz * .16, 0.), fine);
-    float hv = .57 - uFog.w * .035, cl = smoothstep(hv - .015, hv + .025, f), under = sat((f2 - f) * 7. + .42);
+    float hv = .52 - uFog.w * .03, cl = smoothstep(hv - .015, hv + .025, f), under = sat((f2 - f) * 7. + .42);
     float body = smoothstep(hv, hv + .12, f), D = mix(.05 + .13 * smoothstep(.15, .9, el), mix(.0, .74, under * body), cl);
     D += uFog.w * .05 * (1. - cl);
     // level strokes that swell over the clouds
@@ -23,7 +23,7 @@ vec3 sky(vec3 dir) {
     float want = inv ? mix(.10, .52, cl * (1. - under)) : D;
     float w = want * .95 + pr * .34, k = w <= 0. ? 0. : barAA(d / fw, w * .5 / fw);
     { float x2 = (az * .8 + el * .7 + (f - hv) * .15) / s, f3 = max(fwidth(x2), 1e-3), w2 = (want - .42) * 1.1 + pr * .2; if (w2 > 0. && f3 < .9) k = max(k, barAA(abs(fract(x2) - .5) / f3, w2 * .5 / f3)); }
-    k = max(k, (inv ? .35 : .8) * smoothstep(1.9 * ls, .7 * ls, abs(f - hv) / max(fwidth(f), .0011)) * step(.25, nz(q * 9.)) * fine);             // scalloped cloud edge
+    k = max(k, (inv ? .35 : .8) * smoothstep(1.9 * ls, .7 * ls, abs(f - hv) / max(fwidth(f), .0006)) * smoothstep(.0003, .0010, fwidth(f)) * step(.25, nz(q * 9.)) * fine);             // scalloped cloud edge
     // rays of glory
     vec3 sx = normalize(cross(sunD, vec3(0., 1., .01))), sy = cross(sx, sunD);
     float ra = atan(dot(dir, sx), dot(dir, sy)), n = 88., rx = abs(fract(ra / 6.2832 * n) - .5), ri = floor(ra / 6.2832 * n);

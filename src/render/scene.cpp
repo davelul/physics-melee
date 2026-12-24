@@ -97,7 +97,7 @@ void Renderer::Impl::gather(const FrameInput& in) {
         float s = body.height / 1.8f, w = s * body.bulk;
         DrawItem d;
         d.objId = p.attached ? objOf(p.actor) : objOf(p.id + 70000);
-        d.lineId = 10 + 8.f * (int)p.part;
+        d.lineId = 10;
         d.bloody = p.bloody; d.seed = hashId(p.id) * 50; d.piece = &p;
         d.bind = v4(partInfo(p.part).centre, (float)p.part);
         // cloth: players wear the light stripes, the rest get what their palette says
@@ -108,6 +108,9 @@ void Renderer::Impl::gather(const FrameInput& in) {
             if (a->status & ST_FROZEN) d.flags |= FL_FROZEN;
             if (a->player >= 0 && p.attached && a->alive) { d.player = a->player; d.flags |= FL_HERO; d.maxFade = .85f; }
         }
+        d.anat = bodyShape(body, p.part);
+        d.mood = !a ? 0 : std::clamp(a->team == TEAM_ENEMIES ? -.7f + a->pain * 1.6f : -.3f + a->pain, -1.f, 1.f);
+        d.shut = !a || !a->alive || (p.part == P_HEAD && !p.attached) ? .8f : sinf(in.time * .9f + d.seed) > .992f ? 1.f : 0.f;
         if (!p.wounds.empty()) {
             auto& e = woundAge[p.id];
             float born = e.seen ? now : now - 2;          // wounds that came with a new half are already bleeding
@@ -121,7 +124,7 @@ void Renderer::Impl::gather(const FrameInput& in) {
             e.w = std::move(next);
         }
         if (p.flesh && !p.flesh->empty()) { d.mesh = bodyMesh(p.flesh); addItem(d, x); }
-        if (p.armorMesh && !p.armorMesh->empty()) { d.mesh = bodyMesh(p.armorMesh); d.flags |= FL_ARMOR; d.lineId += 5; addItem(d, x); }
+        if (p.armorMesh && !p.armorMesh->empty()) { d.mesh = bodyMesh(p.armorMesh); d.flags |= FL_ARMOR; d.lineId = 10 + 8.f * (int)p.part + 5; addItem(d, x); }
     }
     for (auto& a : st.actors) if (a.status & ST_BURN) for (int k : {P_CHEST, P_HEAD, P_UARM_L, P_UARM_R, P_THIGH_L, P_THIGH_R, P_PELVIS})
         if (const Piece* p = st.piece(a.piece[k])) sprite(2, lerp(p->prevX.pos, p->x.pos, in.alpha) + Vector3{0, .14f, 0}, k == P_CHEST ? .34f : .22f, 0, hashId(p->id), .85f, {0, 1, 0}, 1.3f);
