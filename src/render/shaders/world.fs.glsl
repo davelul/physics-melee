@@ -101,6 +101,11 @@ float bloodMask(vec3 p, vec3 n) {
 
 #endif
 
+#ifdef DYN
+#define WARP .030
+#else
+#define WARP .10
+#endif
 void main() {
     vec3 n = normalize(vWN), ln = normalize(vLN);
     vec3 toEye = uCam.xyz - vW;
@@ -208,13 +213,19 @@ void main() {
 
     if (surf == 4 || surf == 8 || surf == 12) {   // ---- polished metal: bright sky, dark horizon, grey ground
         vec3 r = reflect(-v, n);
-        float t = r.y + (nz(hp * 14.) - .5) * .22;
-        float m = mix(.42, .92, smoothstep(-.35, -.02, t)); m = mix(m, .05, smoothstep(.10, .30, t)); m = mix(m, .46, smoothstep(.55, .95, t));
-        float spec = pow(sat(dot(r, uSun.xyz)), 24.);
-        D = mix(m, D, .30) + .12 * (1. - shadow);
-        D *= 1. - smoothstep(.35, .6, spec);
+        float t = r.y + (nz(hp * 9.) - .5) * .12;
+        // what an engraver sees in steel: pale sky, a streak of cloud, a black horizon with a hard lower edge, grey ground
+        float m = mix(.40, .98, smoothstep(-.42, -.06, t)); m = mix(m, .10, smoothstep(.06, .16, t));
+        m += .50 * smoothstep(.34, .42, t) * smoothstep(.56, .46, t); m = mix(m, .34, smoothstep(.70, 1., t));
+        float spec = pow(sat(dot(r, uSun.xyz)), 24.), side = pow(1. - sat(dot(n, v)), 2.);
+        D = mix(m, D, .34) + .10 * (1. - shadow) + .30 * side;
+        D = mix(D, 0., smoothstep(.30, .50, spec));
         if (surf == 8) D = .25 + .3 * nz(hp * 300.);
-        if (surf == 12) { base = mix(paper, vec3(.86, .62, .20), .85); base = mix(base, vec3(1., .93, .66), smoothstep(.3, .55, spec + .35 * smoothstep(.1, .3, t))); D *= .8; }
+        if (surf == 12) {      // gold leaf, laid on in patches and rubbed at the edges
+            float leaf = smoothstep(.20, .34, nz(hp * 46.) * .55 + nz(hp * 150.) * .45);
+            vec3 au = mix(vec3(.64, .47, .22), vec3(.87, .71, .38), smoothstep(.75, .20, D));
+            base = mix(paper * .92, au, .35 + .60 * leaf); base = mix(base, vec3(1., .95, .74), smoothstep(.30, .50, spec)); D = D * .85 + .08;
+        }
         sp *= .86;
     } else if (surf == 7) {                       // ---- mail: rows of little rings
         vec2 g = vec2(atan(hp.x, hp.z + 1e-4) * .11, hp.y);
@@ -231,7 +242,7 @@ void main() {
 #else
         vec3 w = an.y > .6 ? vW.xzy : vW;
 #endif
-        float warp = nz(w * vec3(9., 1.6, 9.)) * .10 + nz(w * vec3(30., 5., 30.)) * .012;
+        float warp = nz(w * vec3(9., 1.6, 9.)) * WARP + nz(w * vec3(30., 5., 30.)) * .012;
         float gx = dot(w, vec3(.7, 0., .7)) + warp;
         extra = strokes(vec3(gx, 0., 0.), vec3(1., 0., 0.), vec3(0., 0., 1.), vec3(0., 0., 1.), px, .26 + .4 * nz(w * vec3(40., 3., 40.) + 5.) * .6, sp * 1.25) * .9;
         D = D * .85 + .10;
