@@ -12,7 +12,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
     b.hand = strikingHand(st, me);
     const WeaponEntity* we = b.hand >= 0 ? st.weapon(me.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
-    if (!b.sw.active()) { b.range = strikeRange(st, me, b.hand); }
+    if (!b.sw.active()) { b.range = strikeRange(st, me, b.hand); b.lowRange = groundRange(st, me, b.hand, b.lowGap); }
     b.interact = false; b.sprint = false;
     if ((b.strafeT -= dt) <= 0) { b.strafeT = b.rng.range(.8f, 2.2f); if (b.rng.chance(.5f)) b.strafe = -b.strafe; }
 
@@ -61,8 +61,10 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
 
     Vector3 to = flat(t->pos - me.pos), u = normalize(to, yawForward(me.yaw)), side{-u.z, 0, u.x};
     float d = length(to);
+    const bool low = lyingLow(st, *t, me.pos.y);
+    if (low) { to = flat(partPos(st, *t, nearestPart(st, *t, me.pos)) - me.pos); d = length(to); u = normalize(to, u); side = {-u.z, 0, u.x}; }
     bool shooting = we && wd.projSpeed > 0 && (isRanged(we->def) || d > 4);
-    float ideal = std::max(.55f, b.range + b.sw.rangeBias);
+    float ideal = low ? b.lowRange : std::max(.55f, b.range + b.sw.rangeBias);
     auto keep = [&](float dist, float slack) { want += u * std::clamp((d - dist) / slack, -1.f, 1.f); };
     bool ready = now >= b.pauseUntil && !b.parry.holding(now);
 
@@ -91,7 +93,7 @@ void think(BotState& b, const GameState& st, const Actor& me, float dt) {
             SwingReq r;
             static const float parts[4] = {.32f, .3f, .22f, .16f};
             r.part = chooseTargetPart(b.rng, st, *t, b.skill, parts);
-            bool low = partPos(st, *t, P_CHEST).y - me.pos.y < .75f;
+            if (low) r.part = nearestPart(st, *t, me.pos);
             r.kind = low ? SW_OVERHEAD : chooseSwing(b.rng, wd.cls, r.part, b.sw.strikes ? b.sw.req.kind : SW_KIND_COUNT);
             if (r.kind == SW_THRUST) r.part = P_CHEST;
             float m = swingMass(wd);

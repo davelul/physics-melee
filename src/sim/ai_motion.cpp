@@ -99,6 +99,26 @@ float strikeRange(const GameState& st, const Actor& me, int hand) {
     if (d.cls == WC_SPEAR) return weaponReach(st, me, hand, true) - .12f;
     return weaponReach(st, me, hand, false) - (1 - sweetSpot(d)) * d.length + .03f;
 }
+float groundRange(const GameState& st, const Actor& me, int hand, float& clearance) {
+    Probe p(st, me, std::max(0, hand), {0, 0, 0}, 0, -.6f, 0);
+    if (!p.r && !p.l) { clearance = .6f; return .4f; }
+    Xform x = p.at({0, -1}); Vector3 tip = x.apply({0, p.len, 0}), mid = x.apply({0, p.len * p.spot, 0});
+    clearance = std::min(tip.y, mid.y);
+    return std::max(.3f, tip.y < .25f ? mid.z + .1f : tip.z - .1f);
+}
+bool lyingLow(const GameState& st, const Actor& a, float floorY) {
+    if (a.status & ST_KNOCKED) return partPos(st, a, P_CHEST).y - floorY < .85f;
+    return partPos(st, a, P_CHEST).y - floorY < .7f * a.body.height / 1.8f;
+}
+PartId nearestPart(const GameState& st, const Actor& t, Vector3 to) {
+    PartId best = P_CHEST; float bd = 1e9f;
+    for (int k = 0; k < PART_COUNT; k++) if (const Piece* p = st.piece(t.piece[k])) {
+        float dx = p->x.pos.x - to.x, dz = p->x.pos.z - to.z, d = dx * dx + dz * dz;
+        if (k >= P_UARM_L) d += .15f;                      // the trunk matters more
+        if (d < bd) bd = d, best = (PartId)k;
+    }
+    return best;
+}
 Vector3 weaponTip(const WeaponEntity& w) { return w.x.apply({0, weaponDef(w.def).length, 0}); }
 Vector3 weaponPointVel(const WeaponEntity& w, float along) {
     return w.vel + cross(w.angVel, w.x.dir({0, along - weaponDef(w.def).com, 0}));
