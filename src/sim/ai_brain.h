@@ -38,7 +38,7 @@ struct Brain {
     float lastHp = 1, lastBlood = 1;
 
     // body, refreshed every think
-    int hand = -1, shield = -1, arms = 2, legs = 2;
+    int hand = -1, shield = -1, arms = 2, legs = 2; bool low = false;   // low = on the ground
     float reach = 1.2f, thrustReach = 1.5f;
     WeaponClass cls = WC_FIST;
     float mass = 1;
@@ -48,6 +48,7 @@ struct Brain {
     bool sprint = false;
     float strafe = 1, strafeT = 0;
     Vector3 stuckPos{}; float stuckT = 0, detourT = 0; Vector3 detour{};
+    float bestD = 99, noGainT = 0;    // progress toward a distant target
     float yawCmd = 0; bool yawInit = false;
 
     // turn taking

@@ -81,11 +81,12 @@ void shoot(AiState& S, SimWorld& w, Brain& b, const Actor& a, const Actor& t, fl
     }
     if (b.drawT > 0) {
         b.drawT += dt;
-        in.buttons |= B_ATTACK;
+        const bool xbow = d.cls == WC_CROSSBOW;      // spans by itself while lowered; the trigger is instant
+        if (!xbow) in.buttons |= B_ATTACK; else if (a.draw >= .93f || b.drawT > d.drawTime * 1.3f) in.buttons |= B_BLOCK;
         bool full = a.draw > .93f || (a.draw <= 0 && b.drawT > std::max(.5f, d.drawTime * 1.3f));
         if (full && b.los && steady) b.aimT += dt;
         if ((full && b.aimT > b.holdFor) || b.drawT > std::max(1.f, d.drawTime) * 2 + 3) {   // loose
-            in.buttons &= ~B_ATTACK; b.drawT = 0; b.watchArrow = true;
+            in.buttons = xbow ? in.buttons | B_ATTACK : in.buttons & ~B_ATTACK; b.drawT = 0; b.watchArrow = true;
             b.shotReady = now + Lerp(1.7f, .7f, b.skill) / S.difficulty * b.rng.range(.8f, 1.3f);
         }
     }
@@ -153,7 +154,7 @@ void aiPlay(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     }
 
     // Shields stay up unless the weapon needs the opening
-    if (b.shield >= 0 && !b.sw.committed() && b.mode != MD_FLEE && b.mode != MD_FETCH && d < 9) {
+    if (b.shield >= 0 && !b.sw.committed() && b.mode != MD_FLEE && b.mode != MD_FETCH && d < 6) {
         bool careful = b.kind == AK_SHIELDBEARER || b.kind == AK_KNIGHT || b.skill > .5f || d < 3.2f;
         if (careful && !(b.sw.phase == Swinger::WINDUP && b.sw.t > b.sw.req.windup * .8f)) in.buttons |= B_BLOCK;
     }

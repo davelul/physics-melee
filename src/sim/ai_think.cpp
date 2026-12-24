@@ -154,6 +154,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     // ---- body
     b.hand = strikingHand(gs, a); b.shield = shieldHand(gs, a);
     b.arms = armWorks(a, 0) + armWorks(a, 1); b.legs = legsWorking(a);
+    b.low = partPos(gs, a, P_CHEST).y - a.pos.y < .6f * a.body.height / 1.8f;
     const WeaponEntity* we = b.hand >= 0 ? gs.weapon(a.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
     b.cls = wd.cls; b.mass = swingMass(wd);
@@ -203,7 +204,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     if (!t) setMode(b, MD_IDLE);
     else if (t->status & ST_DOWN) setMode(b, MD_CHEER);
     else if (a.status & ST_BLIND) setMode(b, MD_WANDER);
-    else if (b.legs == 0) setMode(b, MD_CRAWL);
+    else if (b.legs == 0 || (b.legs == 1 && b.low)) setMode(b, MD_CRAWL);
     else {
         bool brave = st.courage >= .95f;
         if (!brave && !b.desperate && b.panicT <= 0 && b.morale < .25f && b.mode != MD_FLEE && b.mode != MD_COWER) {
@@ -401,6 +402,14 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     }
     if (length(want) > 1) want = normalize(want);
     want = want * speed;
+    // Something between us and a distant target that local steering cannot see past: commit to a way round
+    if ((b.mode == MD_ENGAGE || b.mode == MD_RING || b.mode == MD_FETCH) && d > ideal + 2.8f && t) {
+        if (d < b.bestD - .25f) b.bestD = d, b.noGainT = 0;
+        else if ((b.noGainT += dt) > 1.1f && b.detourT <= 0 && b.sp == SP_NONE) {
+            b.detour = normalize(side * b.strafe - u * .15f); b.detourT = 1.1f; b.noGainT = .2f; b.bestD = 99;
+        }
+        if (d > b.bestD + 1.5f) b.bestD = d;
+    } else b.bestD = 99, b.noGainT = 0;
     if (b.detourT > 0) { b.detourT -= dt; want = b.detour; }
     b.dir = steer(S.world, &w, a.pos, want, b.dir, .3f * a.body.bulk);
     // Wants to move but does not: try another way round

@@ -8,19 +8,33 @@ Vector2 toward(Vector2 a, Vector2 b, float d) {
 }
 Vector2 clampBox(Vector2 b) { return {std::clamp(b.x, -1.f, 1.f), std::clamp(b.y, -1.f, 1.f)}; }
 
+// Fill in the pose state that a real strike would have built up (fields that this ActorSim happens to have).
+template <class S> void primePose(S& s, uint16_t buttons, bool striking, bool crawling) {
+    if constexpr (requires { s.swing; }) s.swing = striking && !(buttons & (B_BLOCK | B_THRUST)) ? 1.f : 0.f;
+    if constexpr (requires { s.guard; }) s.guard = buttons & B_BLOCK ? 1.f : 0.f;
+    if constexpr (requires { s.power; }) s.power = buttons & B_ATTACK ? 1.f : 0.f;
+    if constexpr (requires { s.thrustT; }) s.thrustT = buttons & B_THRUST ? .24f : 0.f;
+    if constexpr (requires { s.crawl; }) s.crawl = crawling ? 1.f : 0.f;
+}
+template <class S> void primeTwist(S& s, float x) {
+    if constexpr (requires { s.twistChest; }) { s.twistChest = -x * .45f; s.twistHip = -x * .22f; }
+}
+
 // A throwaway copy of the actor that weaponTarget() can be asked hypothetical questions about.
 struct Probe {
     Actor a; ActorSim s{}; const WeaponEntity *r, *l; int hand; float len; Vector3 feet;
-    Probe(const GameState& st, const Actor& me, int h, Vector3 feet, float yaw, float pitch, uint16_t buttons)
+    Probe(const GameState& st, const Actor& me, int h, Vector3 feet, float yaw, float pitch, uint16_t buttons, bool striking = true)
         : a(me), r(st.weapon(me.weapon[0])), l(st.weapon(me.weapon[1])), hand(h), feet(feet) {
         a.yaw = yaw; a.pitch = pitch; a.pos = feet;
         for (auto& x : s.strength) x = 1;
         s.intent.yaw = yaw; s.intent.pitch = pitch; s.intent.buttons = buttons;
+        const Piece* c = st.piece(me.piece[P_CHEST]);
+        primePose(s, buttons, striking, c && c->x.pos.y - me.pos.y < .6f * me.body.height / 1.8f);
         const WeaponEntity* e = h ? l : r;
         len = std::max(.15f, weaponDef(e ? e->def : (uint16_t)0).length);
     }
     Xform at(Vector2 b) {
-        a.blade = s.intent.blade = b;
+        a.blade = s.intent.blade = b; primeTwist(s, b.x);
         return weaponTarget({&a, &s, feet, {}, r, l}, hand);
     }
 };
@@ -61,6 +75,7 @@ BladeAim aimBlade(const GameState& st, const Actor& me, int hand, Vector3 point,
 }
 float weaponReach(const GameState& st, const Actor& me, int hand, bool thrust) {
     Probe p(st, me, std::max(0, hand), {0, 0, 0}, 0, 0, thrust ? B_THRUST : 0);
+    if (!p.r && !p.l) return .78f * me.body.height / 1.8f;     // fists
     float r = 0;
     for (float y : {-.5f, -.2f, .1f}) r = std::max(r, p.at({0, y}).apply({0, p.len, 0}).z);
     return r;
@@ -154,7 +169,7 @@ Parrier::Answer Parrier::update(const GameState& st, const Actor& me, const Odds
     if (!incomingThreat(st, me, .38f, th)) return holding(now) ? PARRY : NONE;
     if (holder != th.holder || now - seen > .3) {
         roll = r.chance(o.parry); dodge = !roll && r.chance(o.dodge);
-        reactAt = now + o.reaction * r.range(.7f, 1.2f); holder = th.holder;
+        reactAt = now + o.reaction * r.range(.7f, 1.2f); holder = th.holder; noticed++; parries += roll;
     }
     seen = now;
     if (now < reactAt) return NONE;
@@ -304,7 +319,7 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
     // Is the real weapon where we asked it to be?
     auto aligned = [&](Vector2 b, float tol) {
         if (!e) return true;
-        Probe p(st, me, hand, me.pos, me.yaw, me.pitch, in.buttons);
+        Probe p(st, me, hand, me.pos, me.yaw, me.pitch, in.buttons, false);
         return dot(p.at(b).dir({0, 1, 0}), e->x.dir({0, 1, 0})) > cosf(tol);
     };
     t += dt; solveT -= dt;
@@ -323,7 +338,7 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
                 t = 0; solveT = 0; viaTop = true; break;
             }
             solve(st, me, target, req.strike * .7f, in);
-            from = blade; phase = STRIKE; t = 0; best = 9;
+            from = blade; phase = STRIKE; t = 0; best = 9; strikes++;
             break;
         }
         case STRIKE: {
@@ -335,9 +350,9 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
         }
         case FOLLOW: {
             blade = to;
-            float most = req.kind == SW_THRUST ? .22f : .18f + .16f * mass;
+            float most = req.kind == SW_THRUST ? .26f : .18f + .16f * mass;
             if (t > most || (req.kind != SW_THRUST && t > .05f && aligned(to, .3f))) {
-                phase = RECOVER; t = 0; strikes++;
+                phase = RECOVER; t = 0;
                 if (target && best < 1.2f && (req.kind <= SW_RISE_RIGHT)) {
                     float k = .45f / (def.length + .35f);
                     bias.y = std::clamp(bias.y * .95f + k * bestErr.y, -.4f, .4f);
@@ -355,9 +370,10 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
             break;
     }
     if (committed()) {
+        if (!e) in.buttons |= B_ATTACK;          // fists
         if (req.power) in.buttons |= B_ATTACK;
         if (req.kind == SW_THRUST) in.buttons |= B_THRUST;
-        if (req.kind == SW_BASH) in.buttons |= B_BLOCK | B_ATTACK;
+        if (req.kind == SW_BASH) in.buttons |= B_BLOCK | (phase == STRIKE ? B_KICK : 0);   // shield first, boot right behind it
         observe(st, me, target);
     }
     in.blade = blade;
