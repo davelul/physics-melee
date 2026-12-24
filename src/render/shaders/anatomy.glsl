@@ -80,11 +80,11 @@ ANAT_FN float anat_torso(vec3 p, int part, float front, ANAT_OUT(float) lat) {
     vec3 q = vec3(ax, p.y, p.z);
     if (p.z > 0.0f) {
         if (p.y > 1.27f) m = 0.016f * anat_bump(q, vec3(0.078f, 1.365f, 0.095f), vec3(0.080f, 0.066f, 0.075f));
-        if (front != 0.0f) m += front * anat_bump(p, vec3(0.0f, 1.09f, 0.10f), vec3(0.19f, 0.22f, 0.18f));
+        if (front != 0.0f) m += front * max(1.0f - (p.y - yc) * (p.y - yc) / (H * H), 0.0f) * anat_bump(p, vec3(0.0f, 1.09f, 0.10f), vec3(0.19f, 0.22f, 0.18f));
     } else {
         if (p.y < 1.04f) m = 0.026f * anat_bump(q, vec3(0.080f, 0.925f, -0.085f), vec3(0.085f, 0.095f, 0.085f));
         else m = 0.009f * anat_bump(q, vec3(0.088f, 1.36f, -0.10f), vec3(0.065f, 0.095f, 0.06f));
-        if (ax < 0.028f && p.z < -0.03f) { float t = 1.0f - ax / 0.028f; m -= (p.y < 0.98f ? 0.020f : 0.007f) * t * t; }
+        if (ax < 0.028f) { float t = (1.0f - ax / 0.028f) * anat_sat(-28.0f * p.z - 0.3f); m -= (p.y < 1.0f ? 0.007f + 0.009f * anat_sat((1.0f - p.y) * 20.0f) : 0.007f) * t * t; }
     }
     d -= m; lat -= m;
     if (part == 2 && p.y > 1.30f) {   // shoulder yoke, trapezius and the root of the neck
@@ -139,13 +139,12 @@ ANAT_FN float anat_leg(vec3 p, float y0, float y1, ANAT_OUT(float) lat) {   // p
     } else {
         rx = anat_key(yc, 0.13f, 0.35f, 0.034f, 0.056f); rf = anat_key(yc, 0.13f, 0.35f, 0.036f, 0.047f); rb = anat_key(yc, 0.13f, 0.35f, 0.038f, 0.067f);
     }
-    float H = min(rx, rb) * (y0 > 0.4f && p.y > 0.8f ? 1.0f : 0.94f);
+    float H = min(rx, rb) * (y0 > 0.4f && p.y > 0.8f ? 0.62f : 0.94f);
     float d = anat_sec(p.x - 0.095f, p.z - cz, (p.y - yc) / H, H, rx, rf, rb, lat);
     if (p.z > 0.02f && p.y < 0.60f && p.y > 0.40f) {
         float m = 0.010f * anat_bump(p, vec3(0.095f, 0.505f, 0.052f), vec3(0.040f, 0.055f, 0.04f));
         d -= m; lat -= m;
     }
-    if (y0 > 0.4f && p.y > 0.88f) lat = d;
     return d;
 }
 ANAT_FN float anat_foot(vec3 p, ANAT_OUT(float) lat) {
@@ -232,7 +231,7 @@ const int ANAT_CEREBELLUM = 38, ANAT_STEM = 70, ANAT_HEART_L = 41, ANAT_HEART_R 
 const int ANAT_LUMEN = 43, ANAT_COLON = 44, ANAT_BLADDER = 76, ANAT_VEIN = 46, ANAT_BRONCHUS = 40, ANAT_MEDIA = 34, ANAT_HAIR = 33;
 
 ANAT_FN float anat_spineZ(float y) {
-    if (y < 1.12f) return anat_key(y, 0.94f, 1.12f, -0.066f, -0.034f);
+    if (y < 1.12f) return anat_key(y, 0.94f, 1.12f, -0.039f, -0.034f);
     if (y < 1.31f) return anat_key(y, 1.12f, 1.31f, -0.034f, -0.062f);
     return anat_key(y, 1.31f, 1.54f, -0.062f, -0.028f);
 }
@@ -430,7 +429,7 @@ ANAT_FN int anat_inHead(vec3 p, float ref) {
 }
 ANAT_FN int anat_shaft(float d, float r) { return d > r ? 0 : d < r * 0.52f ? ANAT_MARROW : ANAT_BONE; }
 ANAT_FN int anat_inArm(vec3 p) {
-    float h = 0.0f, x = p.x, y = p.y, z = p.z;
+    float x = p.x, y = p.y, z = p.z;
     if (y > 1.135f) {
         float cx = 0.205f + 0.010f * anat_sat((1.44f - y) / 0.28f);
         float sb = length(p - vec3(0.200f, 1.440f, 0.0f));
@@ -549,7 +548,7 @@ ANAT_FN int anat_inside(vec3 p, int part, ANAT_IN(anat_B) B, vec2 lat) {
     }
     if (d > -0.0032f) return ANAT_SKIN;
     float fat = B.s.y;
-    if (part < 2) fat += 0.0085f + 0.012f * anat_sat(p.z * -30.0f) * anat_sat((1.06f - p.y) * 14.0f);
+    if (part < 2) fat += 0.0085f + 0.012f * anat_sat(abs(p.x) * 30.0f) * anat_sat(p.z * -30.0f) * anat_sat((1.06f - p.y) * 14.0f);
     else if (part == 2) fat += 0.0050f;
     else if (part == 3) fat = min(fat, 0.004f) + (p.y > 1.64f ? 0.0002f : 0.0026f);
     else if (part == 10 || part == 13) fat += 0.0060f;
@@ -749,7 +748,7 @@ ANAT_FN vec3 anat_paint(vec3 p, int part, int code, vec2 lat, float px, ANAT_OUT
         gloss = 0.6f;
         if (part < 4) {   // grey butterfly in white matter
             float zs = anat_spineZ(p.y), r = anat_key(p.y, 1.10f, 1.50f, 0.0225f, 0.0135f), z = p.z - zs + r + 0.0085f, ax = abs(p.x);
-            if (abs(z) < 0.0007f + 0.55f * ax && abs(ax - 0.0024f) < 0.0014f || (ax < 0.0024f && abs(z) < 0.0009f)) return vec3(0.93f, 0.50f, 0.56f);
+            if ((abs(z) < 0.0007f + 0.55f * ax && abs(ax - 0.0024f) < 0.0014f) || (ax < 0.0024f && abs(z) < 0.0009f)) return vec3(0.93f, 0.50f, 0.56f);
         }
         return vec3(1.0f, 0.95f, 0.70f);
     }

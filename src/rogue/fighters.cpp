@@ -396,6 +396,15 @@ void DI::playerLife(int s, float dt) {
         }
         x.reviveT = helper >= 0 ? x.reviveT + dt : std::max(0.f, x.reviveT - 2 * dt);
         if (x.reviveT >= REVIVE_TIME) { revive(s, helper); return; }
+        if (playerCount() == 1 && x.grit > 0 && x.downT < DOWN_TIME - 2.4f) {
+            x.grit--;
+            Vector3 c = a->pos;
+            revive(s, -1);
+            for (auto& [id, e] : ex) if (!e.dead) if (Actor* q = st().actor(id); q && length(q->pos - c) < 3.5f) { shove(id, normalize(Vector3{q->pos.x - c.x, .2f, q->pos.z - c.z}) * 5); w->knockdown(id, 1.4f); }
+            banner("ANDRE PUST\nDøden så en annen vei. Bare denne ene gangen.", 4);
+            crowd(1);
+            return;
+        }
         bool gone = !a->piece[P_HEAD] || !a->piece[P_BELLY] || !a->piece[P_PELVIS] || (!a->alive && !x.diedLying);
         if (x.downT <= 0 || gone) x.life = Life::DEAD;
     }
@@ -411,12 +420,12 @@ void DI::playerLife(int s, float dt) {
 // ------------------------------------------------------------------------------- enemies
 Vector3 DI::gatePos(int g) {
     const auto& sp = w->arena()->enemySpawns;
-    Vector3 best = sp[g % sp.size()]; float far = -1;
+    Vector3 best = sp[g % sp.size()]; float farthest = -1;
     for (size_t k = 0; k < sp.size(); k++) {       // first gate from g on that is not in somebody's face
         Vector3 c = sp[(g + k) % sp.size()]; float d = 1e9f;
         for (auto& p : run().players) if (Actor* a = st().actor(p.actor)) d = std::min(d, length(a->pos - c));
         if (d > 6) { best = c; break; }
-        if (d > far) { far = d; best = c; }
+        if (d > farthest) { farthest = d; best = c; }
     }
     Vector3 in = normalize(Vector3{-best.x, 0, -best.z}, {0, 0, 1}), side{in.z, 0, -in.x};
     for (int t = 0; t < 6; t++) {
@@ -456,7 +465,7 @@ uint16_t DI::spawnEnemy(ActorKind kind, bool elite, Vector3 pos) {
     x.boss = boss; x.elite = elite; x.speed = e.moveSpeed; x.force = e.strength; x.gold = e.gold;
     BodyDef b = enemyBody(kind, rng.i(VARIANTS));
     if (elite) { b.height *= 1.08f; b.bulk *= 1.12f; x.affix = (Affix)(1 + rng.i(AF_COUNT - 1)); }
-    float dmg = std::min(1.35f, .46f + .045f * wave) + .15f * loop, armorMul = 1 + .15f * loop;
+    float dmg = std::min(1.35f, .4f + .043f * wave) + .15f * loop, armorMul = 1 + .15f * loop;
     if (!boss) switch (mod) {
         case MOD_GIANTS: b.height *= 1.22f; b.bulk *= 1.25f; x.force *= 1.5f; x.speed *= .9f; break;
         case MOD_DWARFS: b.height *= .72f; b.bulk *= .85f; x.force *= .9f; x.speed *= 1.3f; break;

@@ -159,6 +159,7 @@ void Director::Impl::startWave() {
         auto& p = slot(s); auto& x = px[s];
         if (!p.connected) continue;
         p.ready = false; p.offers.clear(); p.rerollCost = 0;
+        if (newAct) x.grit = 1;
         x.hits = 0; x.lost.clear(); x.bellT = 18; x.die = relic(s, RL_DEVIL_DIE) ? 1 + rng.i(3) : 0;
         if (hasRanged(s)) p.arrows += 10 * relic(s, RL_QUIVER);
     }
@@ -221,7 +222,7 @@ void Director::Impl::fight(float dt) {
     r.phaseTime += dt; calm += dt;
     int alive = 0, up = 0, n = std::max(1, playerCount());
     for (auto& [id, x] : ex) alive += !x.dead && !x.dummy;
-    for (int s = 0; s < MAX_PLAYERS; s++) up += slot(s).connected && px[s].life == Life::UP;
+    for (int s = 0; s < MAX_PLAYERS; s++) up += slot(s).connected && (px[s].life == Life::UP || (px[s].life == Life::DOWN && px[s].grit > 0 && n == 1));
     r.enemiesLeft = alive + (int)queue.size();
 
     int cap = std::min({3 + r.wave / 2 + 2 * (n - 1), 10, 14 - n}) + (mod == MOD_DWARFS || mod == MOD_PEASANTS ? 1 : 0);

@@ -1,7 +1,5 @@
 #include "cut/mesh.h"
 #include <array>
-#include <map>
-#include <unordered_map>
 #include "mapbox/earcut.hpp"
 
 float CpuMesh::volume() const {
@@ -61,9 +59,40 @@ CpuMesh meshEllipsoid(Vector3 r, int seg, int rings, uint8_t surf) {
 }
 
 namespace {
-struct Key { int64_t a, b, c; bool operator==(const Key&) const = default; };
-struct KeyHash { size_t operator()(const Key& k) const { return (size_t)(k.a * 73856093 ^ k.b * 19349663 ^ k.c * 83492791); } };
-Key keyOf(Vector3 p) { return {llroundf(p.x * 2e5f), llroundf(p.y * 2e5f), llroundf(p.z * 2e5f)}; }  // 5 micron weld
+// Open-addressing hash from a pair of 64-bit words to an int, sized once. Much cheaper than std::map here.
+struct Hash {
+    struct Slot { uint64_t a, b; int v; };
+    std::vector<Slot> s; size_t mask;
+    explicit Hash(size_t n) { size_t c = 16; while (c < n * 2) c *= 2; s.assign(c, {0, 0, -1}); mask = c - 1; }
+    int& at(uint64_t a, uint64_t b) {   // -1 when new
+        if (++count * 3 > s.size() * 2) grow();
+        return find(a, b);
+    }
+private:
+    size_t count = 0;
+    int& find(uint64_t a, uint64_t b) {
+        size_t h = (size_t)((a * 0x9E3779B97F4A7C15ull ^ (b + 0x7F4A7C15ull) * 0xBF58476D1CE4E5B9ull) >> 20) & mask;
+        while (s[h].v >= 0 && (s[h].a != a || s[h].b != b)) h = (h + 1) & mask;
+        s[h].a = a; s[h].b = b;
+        return s[h].v;
+    }
+    void grow() {
+        std::vector<Slot> o; o.swap(s);
+        s.assign(o.size() * 2, {0, 0, -1}); mask = s.size() - 1; count = 1;
+        for (auto& e : o) if (e.v >= 0) { find(e.a, e.b) = e.v; count++; }
+    }
+};
+struct Weld {   // points closer than ~5 micron become one
+    Hash h; std::vector<Vector3> pts;
+    explicit Weld(size_t n) : h(n) { pts.reserve(n); }
+    int add(Vector3 p) {
+        auto q = [](float f) { return (uint64_t)(llroundf(f * 2e5f) + (1ll << 31)); };
+        int& v = h.at(q(p.x) << 32 | (q(p.y) & 0xFFFFFFFF), q(p.z));
+        if (v < 0) { v = (int)pts.size(); pts.push_back(p); }
+        return v;
+    }
+};
+bool posLess(Vector3 a, Vector3 b) { return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z < b.z; }
 }  // namespace
 
 SplitResult splitMesh(const CpuMesh& m, Vector3 n, float d, uint8_t capSurf) {
@@ -85,28 +114,31 @@ SplitResult splitMesh(const CpuMesh& m, Vector3 n, float d, uint8_t capSurf) {
         return (uint32_t)mp[k];
     };
     // Boundary segments welded by position
-    std::vector<Vector3> pts;
-    std::unordered_map<Key, int, KeyHash> weld;
-    auto weldPt = [&](Vector3 p) {
-        auto [it, fresh] = weld.try_emplace(keyOf(p), (int)pts.size());
-        if (fresh) pts.push_back(p);
-        return it->second;
-    };
-    std::multimap<int, int> next;
-    struct Cut { uint32_t b, a; Vector3 p; };
-    std::map<std::pair<uint32_t, uint32_t>, Cut> cutCache;
-    auto cutEdge = [&](uint32_t i0, uint32_t i1) -> Cut& {
-        auto key = std::minmax(i0, i1);
-        auto it = cutCache.find(key);
-        if (it != cutCache.end()) return it->second;
-        const Vtx &p = m.v[key.first], &q = m.v[key.second];
-        float t = sd[key.first] / (sd[key.first] - sd[key.second]);
+    Weld weld(256);
+    struct Seg { int from, to; bool used; };
+    std::vector<Seg> segs;
+    struct Cut { uint32_t b, a; Vector3 p; int w; };
+    Hash cutIndex(256);
+    std::vector<Cut> cutPts;
+    auto cutEdge = [&](uint32_t i0, uint32_t i1) -> Cut {
+        if (i0 > i1) std::swap(i0, i1);
+        int& at = cutIndex.at(i0, i1);
+        if (at >= 0) return cutPts[at];
+        // Duplicated vertices (hard edges) must give bit-identical points, so interpolate in an order set by position
+        uint32_t lo = i0, hi = i1;
+        if (posLess(m.v[hi].p, m.v[lo].p)) std::swap(lo, hi);
+        const Vtx &p = m.v[lo], &q = m.v[hi];
+        float t = sd[lo] / (sd[lo] - sd[hi]);
         Vtx c = p; c.p = lerp(p.p, q.p, t); c.n = normalize(lerp(p.n, q.n, t), p.n);
         c.shade = (uint8_t)(p.shade + (q.shade - p.shade) * t);
-        Cut k{(uint32_t)r.below.v.size(), (uint32_t)r.above.v.size(), c.p};
+        int w = weld.add(c.p);
+        c.p = weld.pts[w];   // welded points really coincide: cutting a cut mesh stays watertight
+        at = (int)cutPts.size();
+        cutPts.push_back({(uint32_t)r.below.v.size(), (uint32_t)r.above.v.size(), c.p, w});
         r.below.v.push_back(c); r.above.v.push_back(c);
-        return cutCache[key] = k;
+        return cutPts.back();
     };
+    r.below.i.reserve(m.i.size()); r.above.i.reserve(m.i.size());
     for (size_t t = 0; t + 2 < m.i.size(); t += 3) {
         uint32_t id[3] = {m.i[t], m.i[t + 1], m.i[t + 2]};
         int up = (sd[id[0]] > 0) + (sd[id[1]] > 0) + (sd[id[2]] > 0);
@@ -121,28 +153,40 @@ SplitResult splitMesh(const CpuMesh& m, Vector3 n, float d, uint8_t capSurf) {
         CpuMesh& pair = lonelyUp ? r.below : r.above;
         auto &mL = lonelyUp ? mapA : mapB, &mP = lonelyUp ? mapB : mapA;
         uint32_t l1 = lonelyUp ? c1.a : c1.b, l2 = lonelyUp ? c2.a : c2.b, p1 = lonelyUp ? c1.b : c1.a, p2 = lonelyUp ? c2.b : c2.a;
-        for (uint32_t k : {put(lone, mL, L), l1, l2}) lone.i.push_back(k);
+        if (c1.w != c2.w) for (uint32_t k : {put(lone, mL, L), l1, l2}) lone.i.push_back(k);   // else: a needle of no area
         uint32_t pa = put(pair, mP, A), pb = put(pair, mP, B);
-        for (uint32_t k : {pa, pb, p2, pa, p2, p1}) pair.i.push_back(k);
+        // shorter diagonal: repeated cuts would otherwise breed needles
+        if (length(m.v[A].p - c2.p) <= length(m.v[B].p - c1.p)) for (uint32_t k : {pa, pb, p2, pa, p2, p1}) pair.i.push_back(k);
+        else for (uint32_t k : {pa, pb, p1, pb, p2, p1}) pair.i.push_back(k);
         // boundary direction so that the loop is CCW around +n as seen by the lower half's cap
-        int w1 = weldPt(c1.p), w2 = weldPt(c2.p);
-        if (w1 != w2) lonelyUp ? next.emplace(w1, w2) : next.emplace(w2, w1);
+        const int w1 = c1.w, w2 = c2.w;
+        if (w1 != w2) segs.push_back(lonelyUp ? Seg{w1, w2, false} : Seg{w2, w1, false});
+    }
+    std::vector<Vector3>& pts = weld.pts;
+    std::vector<int> first(pts.size() + 1, 0);   // segments sorted by start point
+    for (auto& s : segs) first[s.from + 1]++;
+    for (size_t k = 1; k < first.size(); k++) first[k] += first[k - 1];
+    {
+        std::vector<Seg> sorted(segs.size()); std::vector<int> at(first.begin(), first.end() - 1);
+        for (auto& s : segs) sorted[at[s.from]++] = s;
+        segs.swap(sorted);
     }
     // Chain segments into loops
     Vector3 ux = normalize(fabsf(n.y) < 0.9f ? cross(Vector3{0, 1, 0}, n) : cross(Vector3{1, 0, 0}, n)), uy = cross(n, ux);
     using P2 = std::array<double, 2>;
     struct Loop { std::vector<int> id; std::vector<P2> p; double area = 0; };
     std::vector<Loop> loops;
-    while (!next.empty()) {
+    for (size_t s0 = 0; s0 < segs.size(); s0++) {
+        if (segs[s0].used) continue;
         Loop l;
-        auto it = next.begin();
-        int start = it->first, cur = start;
+        int start = segs[s0].from, cur = start;
         while (true) {
-            auto f = next.find(cur);
-            if (f == next.end()) break;
+            int f = first[cur];
+            while (f < first[cur + 1] && segs[f].used) f++;
+            if (f == first[cur + 1]) break;
+            segs[f].used = true;
             l.id.push_back(cur);
-            cur = f->second;
-            next.erase(f);
+            cur = segs[f].to;
             if (cur == start) break;
         }
         if (l.id.size() < 3) continue;
@@ -159,6 +203,7 @@ SplitResult splitMesh(const CpuMesh& m, Vector3 n, float d, uint8_t capSurf) {
     };
     // Even nesting depth = outline, odd = hole
     std::vector<int> depth(loops.size(), 0);
+    std::vector<int> cap;   // triangles of the lower half's cap, indices into pts
     for (size_t a = 0; a < loops.size(); a++)
         for (size_t b = 0; b < loops.size(); b++)
             if (a != b && fabs(loops[b].area) > fabs(loops[a].area) && inside(loops[b], loops[a].p[0])) depth[a]++;
@@ -172,19 +217,53 @@ SplitResult splitMesh(const CpuMesh& m, Vector3 n, float d, uint8_t capSurf) {
                 ids.insert(ids.end(), loops[b].id.begin(), loops[b].id.end());
             }
         auto tri = mapbox::earcut<uint32_t>(poly);
-        uint32_t bb = (uint32_t)r.below.v.size(), ba = (uint32_t)r.above.v.size();
-        for (int k : ids) {
-            r.below.v.push_back({pts[k], n, capSurf, 128});
-            r.above.v.push_back({pts[k], Vector3Negate(n), capSurf, 128});
+        for (uint32_t k : tri) cap.push_back(ids[k]);
+    }
+    // Earcut skips spikes and gives up where crumpled plate crosses itself. Whatever part of the outline its triangles left
+    // open forms closed loops again; fan those, so that both halves are watertight and can be cut on.
+    {
+        Hash edge(segs.size() * 3 + cap.size());
+        struct E { int a, b, n; };          // a < b, n > 0: a->b still needed
+        std::vector<E> es;
+        auto need = [&](int a, int b, int n) {
+            if (a == b) return;
+            if (a > b) std::swap(a, b), n = -n;
+            int& at = edge.at((uint64_t)a, (uint64_t)b);
+            if (at < 0) { at = (int)es.size(); es.push_back({a, b, 0}); }
+            es[at].n += n;
+        };
+        for (size_t k = 0; k + 2 < cap.size(); k += 3) {
+            int x = cap[k], y = cap[k + 1], z = cap[k + 2];
+            if (dot(cross(pts[y] - pts[x], pts[z] - pts[x]), n) < 0) std::swap(cap[k + 1], cap[k + 2]), std::swap(y, z);
+            need(x, y, -1); need(y, z, -1); need(z, x, -1);
         }
-        for (size_t k = 0; k + 2 < tri.size(); k += 3) {
-            uint32_t x = tri[k], y = tri[k + 1], z = tri[k + 2];
-            Vector3 c = cross(pts[ids[y]] - pts[ids[x]], pts[ids[z]] - pts[ids[x]]);
-            if (dot(c, n) < 0) std::swap(y, z);
-            r.capArea += length(c) * 0.5f;
-            for (uint32_t q : {x, y, z}) r.below.i.push_back(bb + q);
-            for (uint32_t q : {x, z, y}) r.above.i.push_back(ba + q);
+        for (auto& s : segs) need(s.from, s.to, 1);
+        std::vector<std::pair<int, int>> open;
+        for (auto& e : es) for (int k = 0; k < abs(e.n); k++) e.n > 0 ? open.push_back({e.a, e.b}) : open.push_back({e.b, e.a});
+        std::sort(open.begin(), open.end());
+        std::vector<char> done(open.size(), 0);
+        for (size_t s = 0; s < open.size(); s++) {
+            if (done[s]) continue;
+            std::vector<int> l;
+            int start = open[s].first, cur = start;
+            while (true) {
+                auto it = std::lower_bound(open.begin(), open.end(), std::pair<int, int>{cur, -1});
+                size_t f = it - open.begin();
+                while (f < open.size() && open[f].first == cur && done[f]) f++;
+                if (f == open.size() || open[f].first != cur) break;
+                done[f] = 1; l.push_back(cur); cur = open[f].second;
+                if (cur == start) break;
+            }
+            for (size_t k = 1; k + 1 < l.size(); k++) cap.insert(cap.end(), {l[0], l[k], l[k + 1]});
         }
+    }
+    uint32_t bb = (uint32_t)r.below.v.size(), ba = (uint32_t)r.above.v.size();
+    for (auto& p : pts) { r.below.v.push_back({p, n, capSurf, 128}); r.above.v.push_back({p, Vector3Negate(n), capSurf, 128}); }
+    for (size_t k = 0; k + 2 < cap.size(); k += 3) {
+        uint32_t x = cap[k], y = cap[k + 1], z = cap[k + 2];
+        r.capArea += dot(cross(pts[y] - pts[x], pts[z] - pts[x]), n) * 0.5f;
+        for (uint32_t q : {x, y, z}) r.below.i.push_back(bb + q);
+        for (uint32_t q : {x, z, y}) r.above.i.push_back(ba + q);
     }
     return r;
 }

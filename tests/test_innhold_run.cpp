@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include "rogue/autoplay.h"
+#include "rogue/director_impl.h"
 #include "rogue/meta.h"
 #include "sim/host.h"
 
@@ -107,6 +108,7 @@ static void downAndOut() {
     CHECK(g.s.downs == 1 && (g.st().actor(g.pl(0).actor)->status & ST_DOWN), "down %d", g.s.downs);
     CHECK(r.phase == RP_FIGHT, "one is still standing");
     for (int t = 0; t < 400 && !g.s.revives; t++) {
+        g.h.dir.im->queue.assign(1, {AK_PEASANT, false}); g.h.dir.im->spawnT = 1e6f;      // the wave has to wait for us
         for (auto& a : g.st().actors) if (a.team == TEAM_ENEMIES) a.blood = 0;
         g.tick();
         Actor* d = g.st().actor(g.pl(0).actor); Actor* m = g.st().actor(g.pl(1).actor);
@@ -116,7 +118,8 @@ static void downAndOut() {
         if (length(d->pos - m->pos) < 1.9f) { Intent in; in.buttons = B_INTERACT; g.h.input(1, in); g.h.dir.step(g.h.sim, SIM_DT * 12); }
         else { Vector3 v = d->pos - m->pos; Intent in; in.yaw = atan2f(v.x, v.z); in.move = {0, 1}; g.h.input(1, in); g.h.sim.step(); g.h.dir.observe(g.h.sim); }
     }
-    CHECK(g.s.revives == 1 || r.phase != RP_FIGHT, "revive");
+    CHECK(g.s.revives == 1 && r.phase == RP_FIGHT, "revive");
+    g.h.dir.im->spawnT = 0;
     Actor* a = g.st().actor(g.pl(0).actor);
     CHECK(a && a->alive && !a->piece[P_HAND_L], "revived without the hand he lost");
     for (int t = 0; t < 4000 && r.wave < 2; t++) { for (auto& e : g.st().actors) if (e.team == TEAM_ENEMIES) e.blood = 0; g.tick(); }
@@ -128,6 +131,20 @@ static void downAndOut() {
     MetaCommand c; c.type = MC_RESTART; g.h.meta(0, c);
     CHECK(r.phase == RP_LOBBY && r.wave == 0 && g.pl(1).connected && g.pl(1).actor && !strcmp(g.pl(1).name, "Åse") && r.seed != 3, "restart");
     CHECK(g.until(RP_FIGHT) && r.wave == 1, "second run");
+}
+
+static void alone() {
+    Game g(8, 1);
+    g.god = false; g.killer = false;
+    CHECK(g.until(RP_FIGHT), "start");
+    for (int t = 0; t < 30; t++) g.tick();
+    for (int round = 0; round < 2; round++) {
+        g.st().actor(g.pl(0).actor)->blood = 0;
+        for (int t = 0; t < 80 && g.s.revives == 0; t++) g.tick();
+        CHECK(g.s.revives == 1, "second wind, once");
+        if (!round) CHECK(g.run().phase == RP_FIGHT && g.st().actor(g.pl(0).actor)->blood > .6f, "on his feet again");
+    }
+    CHECK(g.until(RP_GAMEOVER, 2000), "the second time is the last");
 }
 
 static void shopAndSlots() {
@@ -189,6 +206,7 @@ static void shopAndSlots() {
 int main() {
     shopAndSlots();
     downAndOut();
+    alone();
     fullRun();
     printf("%d failures\n", fails);
     return fails != 0;

@@ -36,7 +36,8 @@ void model(BodyModel& m, const BodyDef& b) {
     const float s = b.height / 1.8f, w = s * b.bulk;
     m.scale = {w, s, w};
     m.dist = std::min(s, w);
-    Rng r(b.seed * 31ull + (uint64_t)b.kind * 7919ull + 5);
+    const uint32_t seed = variantSeed(b);
+    Rng r(seed * 31ull + (uint64_t)b.kind * 7919ull + 5);
     const float muscle = r.range(-1, 1), chub = r.f() * r.f(), jaw = r.range(-1, 1), nose = r.range(-1, 1.2f), hairRoll = r.f(), beardRoll = r.f();
 
     // Body type, in reference metres (they are multiplied by bulk afterwards)
@@ -60,7 +61,7 @@ void model(BodyModel& m, const BodyDef& b) {
     const Cloth none{0, 0, 0, false, SK};
     auto cl = [&](float t, float lo = -1, float hi = 9, uint8_t under = SURF_SKIN) { return Cloth{t, lo, hi, false, under}; };
     auto le = [&](float t, float lo = -1, float hi = 9, uint8_t under = SURF_SKIN) { return Cloth{t, lo, hi, true, under}; };
-    const int v = (int)(b.seed % 3);
+    const int v = (int)(seed % 3);
     //            pelvis     belly      chest      uarm                   larm                      thigh       shin                     foot
     Cloth c[10] = {cl(.005f), cl(.005f), cl(.005f), none, cl(.004f, 1.24f), none, none, cl(.004f), le(.006f, -1, .20f, CL), le(.006f)};
     auto set = [&](Limb l, Cloth k) { c[l] = k; };
@@ -95,6 +96,8 @@ void model(BodyModel& m, const BodyDef& b) {
         B.o = {k.t, k.lo, k.hi, k.leather ? 1.f : 0.f};
         if (k.t <= 0) B.o = {0, 1, 0, 0};
         if (l == L_HEAD) { B.o = {0, 1, 0, 0}; B.f = {std::clamp(jaw * .6f + jawAdd, -1.f, 1.5f), nose, hair, beard}; }
+        const float out = std::max(0.f, B.s.x) + k.t + .030f + (l == L_HEAD ? fabsf(B.f.z) + B.f.w : 0);
+        m.box[p] = (T[p].half + Vector3{out, out, out + std::max(0.f, B.s.z)}) * m.scale;
         m.dress[p] = k.leather ? LE : CL;
         m.under[p] = l == L_HEAD ? (uint8_t)SURF_FACE : k.under;
         m.cloth[p] = k.t <= 0 ? 0 : k.leather ? .0012f : .0030f;
@@ -131,18 +134,17 @@ PartInfo partInfo(const BodyDef& b, PartId p) {
 float partSdf(const BodyDef& b, PartId part, Vector3 q) {
     const BodyModel& m = bodyModel(b);
     // Far outside: a box distance is enough
-    Vector3 h = T[part].half * m.scale;
+    const Vector3& h = m.box[part];
     float far2 = 0;
     for (float e : {fabsf(q.x) - h.x, fabsf(q.y) - h.y, fabsf(q.z) - h.z}) if (e > 0) far2 += e * e;
-    if (far2 > .12f * .12f) return sqrtf(far2) - .06f;
+    if (far2 > .06f * .06f) return sqrtf(far2);
     field::vec2 lat;
     return field::anat_solid(field::anat_squeeze(toBind(m, part, q), part, m.shape[part].s.w), part, m.shape[part], lat) * m.dist;
 }
 Mat tissueAt(const BodyDef& b, PartId part, Vector3 q) {
     const BodyModel& m = bodyModel(b);
-    Vector3 h = T[part].half * m.scale;
-    const float pad = .10f * m.scale.x;   // bellies and beards stick out of the nominal box
-    if (fabsf(q.x) > h.x + pad || fabsf(q.y) > h.y + pad || fabsf(q.z) > h.z + pad) return M_NONE;
+    const Vector3& h = m.box[part];
+    if (fabsf(q.x) > h.x || fabsf(q.y) > h.y || fabsf(q.z) > h.z) return M_NONE;
     const auto& B = m.shape[part];
     field::vec3 p = field::anat_squeeze(toBind(m, part, q), part, B.s.w);
     field::vec2 lat;
@@ -255,7 +257,8 @@ void rebuildPieceMeshes(const BodyDef& b, Piece& p) {
         if (m) for (auto& c : p.cuts) m = std::make_shared<CpuMesh>(splitMesh(*m, c.n, c.d, cap).below);
         return m && m->empty() ? nullptr : m;
     };
-    p.flesh = cut(buildFlesh(b, p.part), SURF_CAP);
+    auto body = buildFlesh(b, p.part);
+    p.flesh = cut(p.dents.empty() ? body : crushFlesh(*body, p.dents), SURF_CAP);
     p.armorMesh = nullptr;
     if (p.armor) if (auto a = buildArmor(b, p.part, p.armor)) p.armorMesh = cut(p.dents.empty() ? a : applyDents(*a, p.dents), SURF_METAL_CAP);
     p.meshRev++;

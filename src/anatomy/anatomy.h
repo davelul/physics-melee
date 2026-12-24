@@ -2,6 +2,7 @@
 // The body as a solid volume. "Bind space" = actor-local, feet at origin, facing +Z, arms straight down, 1.8 m tall.
 // All parts have identity rotation in bind space, so partLocal + partInfo(p).centre = bind point.
 #include "core/state.h"
+struct ArmorDef;
 
 struct PartInfo {
     PartId parent;        // P_NONE for the pelvis
@@ -40,6 +41,10 @@ bool organInfo(const BodyDef& b, Mat m, OrganInfo& out);
 
 std::shared_ptr<const CpuMesh> buildFlesh(const BodyDef& b, PartId part);                   // cached
 std::shared_ptr<const CpuMesh> buildArmor(const BodyDef& b, PartId part, uint16_t armorDef); // cached; null if def does not cover the part
+std::shared_ptr<const CpuMesh> buildArmor(const BodyDef& b, PartId part, const ArmorDef& def); // the same for a loose definition, not cached
 std::shared_ptr<const CpuMesh> applyDents(const CpuMesh& base, const std::vector<Dent>& dents);
-// Rebuild a piece's meshes from (body, part, armor, cuts, dents). Used by network clients.
+// The body under a dent gives way by the same shape plus a little, so skin never pokes through crushed plate.
+std::shared_ptr<const CpuMesh> crushFlesh(const CpuMesh& base, const std::vector<Dent>& dents);
+// Rebuild a piece's meshes from (body, part, armor, cuts, dents). The host calls it after adding a dent, clients whenever a
+// piece changes. Dents crush the flesh as well, also when no armour is left.
 void rebuildPieceMeshes(const BodyDef& b, Piece& p);
