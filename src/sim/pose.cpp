@@ -54,17 +54,18 @@ Torso computeTorso(const PoseInput& in) {
     PartInfo ip = partInfo(a.body, P_PELVIS), ib = partInfo(a.body, P_BELLY), ic = partInfo(a.body, P_CHEST), ih = partInfo(a.body, P_HEAD);
     float speed = length(Vector3{in.moveVel.x, 0, in.moveVel.z}), run = saturate(speed / 5);
     float br = sinf(s.breath);
+    const bool armed = in.right || in.left;
     float my = a.blade.y, act = std::max(s.swing, s.power * .7f);
     float lunge = s.thrustT > 0 ? curve(s.thrustT, {{0, -.3f}, {.09f, -.4f}, {.22f, 1}, {.36f, .8f}, {.55f, 0}}) : 0;
     float kick = s.kickT > 0 ? curve(.55f - s.kickT, {{0, 0}, {.18f, 1}, {.36f, 1}, {.55f, 0}}) : 0;
     float dodge = saturate(s.dodge * 8);
-    float crouch = .035f + .045f * run + .03f * s.guard + .02f * act + .09f * std::max(0.f, lunge) + .10f * dodge + s.land + .02f * kick;
+    float crouch = (armed ? .070f : .045f) + .035f * run + .03f * s.guard + .02f * act + .09f * std::max(0.f, lunge) + .10f * dodge + s.land + .02f * kick;
     // the pelvis is highest at mid-stance when walking, in the flight phase when running
     float bob = .018f * run * cosf(2 * s.gait + (run > .6f ? PI : 0));
     bool lame = s.legScore[0] < 1 || s.legScore[1] < 1;
     if (lame) bob -= .05f * run * std::max(0.f, sinf(s.gait + (s.legScore[1] < s.legScore[0] ? PI : 0)));
     if (s.hop > 0) bob += .05f * saturate(speed) * fabsf(sinf(s.gait));
-    Spine stand{.98f - crouch + bob + .003f * br, 0, 0, .05f * act - my * .08f * act, (.02f + .012f * br) + .10f * act - my * .22f * act + .05f * s.guard, -a.pitch * .65f - .02f};
+    Spine stand{.98f - crouch + bob + .003f * br, 0, .03f, .07f + .07f * act - my * .10f * act, (.12f + .012f * br) + .15f * act - my * .26f * act + .05f * s.guard, -a.pitch * .65f + .04f};
     stand.pelvis += .10f * lunge - .32f * kick; stand.belly += .24f * lunge - .30f * kick; stand.chest += .36f * lunge - .18f * kick;
     stand.pelvis += .15f * s.land * 6; stand.chest += .35f * s.land * 6 + .25f * dodge;
     bool down = a.status & ST_DOWN;
@@ -74,14 +75,15 @@ Torso computeTorso(const PoseInput& in) {
     if (s.rise < 1) sp = mix(risePose(s.rise, s.prone), sp, s.crawl > .5f ? smooth(s.rise * 2) : smooth((s.rise - .6f) / .4f));
 
     float upright = 1 - smooth(s.crawl);
+    const float swayY = .16f * run * sinf(s.gait) * upright * (1 - s.swing);     // shoulders turn against the hips
     float stance = -.28f * (1 - run) * upright * (in.right || in.left ? 1.f : .7f);
     if (s.aimW > 0 && in.right && weaponDef(in.right->def).cls == WC_BOW) stance -= .25f * s.aimW;
     Vector3 lean = s.lean * upright;
     float la = length(lean);
     Quaternion tl1 = QuaternionFromAxisAngle(normalize(cross(UP, lean), {1, 0, 0}), la * .55f), tl2 = QuaternionFromAxisAngle(normalize(cross(UP, lean), {1, 0, 0}), la);
-    Quaternion qp = qm(tl1, qm(quatYaw(a.yaw + s.twistHip * upright + stance), rotX(sp.pelvis)));
+    Quaternion qp = qm(tl1, qm(quatYaw(a.yaw + s.twistHip * upright + stance - swayY * .7f), rotX(sp.pelvis)));
     Quaternion qb = qm(tl2, qm(quatYaw(a.yaw + (s.twistHip + s.twistChest) * .5f + stance * .6f), rotX(sp.belly)));
-    Quaternion qc = qm(tl2, qm(quatYaw(a.yaw + s.twistChest + stance * .35f), rotX(sp.chest)));
+    Quaternion qc = qm(tl2, qm(quatYaw(a.yaw + s.twistChest + stance * .35f + swayY), rotX(sp.chest)));
     Quaternion qh = qm(quatYaw(a.yaw + s.twistChest * .12f), rotX(sp.head));
     Vector3 f = yawForward(a.yaw);
     t.pelvis = {in.feet + UP * (sp.hip * t.k) - f * (sp.back * t.k), qp};
@@ -129,9 +131,9 @@ WeaponFeel weaponFeel(const WeaponDef& d) {
     bool two = d.twoHanded;
     float armI = two ? .24f : .10f, L = d.cls == WC_FLAIL ? d.length * .7f : d.length;
     w.inertia = d.mass * (d.com * d.com + .078f * L * L) + armI;
-    w.torque = (two ? 60.f : 36.f) * d.speed;
+    w.torque = (two ? 43.f : 29.f) * (.4f + .6f * d.speed);
     // long shafts are held with the hands apart: more leverage
-    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 1.35f;
+    if (d.cls == WC_SPEAR || d.cls == WC_POLEARM || d.cls == WC_SCYTHE || d.cls == WC_AXE2H || d.cls == WC_HAMMER2H) w.torque *= 1.85f;
     w.force = (two ? 520.f : 340.f) * d.speed;
     w.massEff = d.mass + (two ? 3.4f : 2.2f);
     w.maxSpin = 26;
@@ -211,14 +213,14 @@ Xform weaponTarget(const PoseInput& in, int hand) {
     auto A = [&](float yaw, float az, float el) { return aimDir(yaw, az * sg, el); };   // az toward this hand's own side
 
     float gaz = mx * (two ? 50 : 60) * D + (two ? 10 : 14) * D;
-    float gel = (-26 + my * 52 + ex * 10) * D + a.pitch * .25f;
-    float ext = (two ? .31f + .17f * ex : .36f + .20f * ex) + .05f * pw;
+    float gel = (-26 + my * (my > 0 ? 74 : 50) + ex * 10) * D + a.pitch * .25f;
+    float ext = (two ? .32f + .22f * ex : .36f + .21f * ex) + .04f * pw;
     if (pole) { gel -= 10 * D * (1 - ex); ext -= .04f; }
     Vector3 from = two ? lerp(mid, sh, .35f) : sh;
     Vector3 grip = from + A(chestYaw, gaz, gel) * (ext * k);
     float gEl = (pole ? 14 : two ? 48 : 44) * D, gAz = (pole ? -6 : -14) * D;
     float az = mx * (102 + 22 * pw) * D + gAz * (1 - ex) * (1 - fabsf(mx));
-    float el = mixf(my * 52 * D + gEl, my * 84 * D + a.pitch * .55f + 4 * D, ex);
+    float el = mixf(my * 52 * D + gEl * (1 - .62f * fabsf(mx)), my * 84 * D + a.pitch * .55f + 2 * D, ex);
     el = std::clamp(el, -75 * D, 118 * D);
     Vector3 dir = A(a.yaw, az, el);
 
@@ -252,6 +254,13 @@ Xform weaponTarget(const PoseInput& in, int hand) {
         gp.y = ground + (.17f + .10f * std::max(0.f, my)) * k;
         Vector3 ld = A(a.yaw, mx * 85 * D, (6 + my * 35) * D);
         grip = lerp(grip, gp, low); dir = normalize(lerp(dir, ld, low));
+    }
+    if (low < 1) {                                       // at full sprint the weapon is carried low and pumps with the stride
+        float run = smooth((length(Vector3{in.moveVel.x, 0, in.moveVel.z}) - 4.6f) / 1.4f) * (1 - low) * (1 - ex) * (1 - s.guard) * (s.thrustT > 0 || a.draw > 0 ? 0.f : 1.f);
+        float osc = sinf(s.gait + (hand ? PI : 0));
+        Vector3 gp = (two ? mid : sh) + (f * (.26f + .09f * osc) + r * (side * (two ? .12f : .12f)) - UP * (.34f - .05f * osc)) * k;
+        Vector3 rd = normalize(f * (pole ? .9f : .35f) + r * (side * (pole ? .1f : .55f)) + UP * (pole ? .25f : .75f));
+        grip = lerp(grip, gp, run * .85f); dir = normalize(lerp(dir, rd, run * .7f));
     }
     grip = reach(grip, sh, armR);
     grip.y = std::max(grip.y, ground + .10f);

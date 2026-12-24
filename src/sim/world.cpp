@@ -1,5 +1,4 @@
 #include "sim/world_impl.h"
-#include <cstdarg>
 #include <mutex>
 using namespace JPH;
 
@@ -19,7 +18,8 @@ struct ObjPair final : ObjectLayerPairFilter {
     bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
         if (a > b) std::swap(a, b);
         if (a == Layer::STATIC) return b != Layer::STATIC;
-        if (b == Layer::WEAPON) return a == Layer::WEAPON;   // blades meet blades; flesh is handled by combat.cpp
+        // held weapons only touch the scenery here: flesh is handled by combat.cpp, other blades and shields by contact.cpp
+        if (a == Layer::WEAPON || b == Layer::WEAPON) return a == Layer::PROP || b == Layer::PROP;
         return true;
     }
 } objPair;
@@ -28,17 +28,6 @@ struct SameGroupFilter final : GroupFilter {
 };
 struct StaticOnly final : ObjectLayerFilter { bool ShouldCollide(ObjectLayer l) const override { return l == Layer::STATIC; } } staticOnly;
 
-Vector3 moveTowards(Vector3 a, Vector3 b, float d) {
-    Vector3 e = b - a; float l = length(e);
-    return l <= d ? b : a + e * (d / l);
-}
-Vector3 angVelTo(Quaternion from, Quaternion to, float gain) {
-    Quaternion q = QuaternionMultiply(to, QuaternionInvert(from));
-    if (q.w < 0) q = {-q.x, -q.y, -q.z, -q.w};
-    Vector3 v{q.x, q.y, q.z}; float s = length(v);
-    if (s < 1e-5f) return {};
-    return v * (2 * atan2f(s, q.w) * gain / s);
-}
 RefConst<Shape> hullOf(const CpuMesh& m, Vector3 fallbackHalf) {
     Array<Vec3> pts;
     for (auto& v : m.v) pts.push_back(J(v.p));
@@ -50,6 +39,23 @@ RefConst<Shape> hullOf(const CpuMesh& m, Vector3 fallbackHalf) {
     Vector3 h = Vector3Max((hi - lo) * .5f, {.01f, .01f, .01f});
     return RotatedTranslatedShapeSettings(J((lo + hi) * .5f), Quat::sIdentity(), new BoxShape(J(h), 0.004f)).Create().Get();
 }
+// Anatomical limits. Hinges are a cone that is wide around X only, centred on the middle of the bend.
+struct Limit { float bend, spread, twist, centre; };   // half angles; centre = rotation of the child about X
+Limit limitOf(PartId p) {
+    const float D = DEG2RAD;
+    switch (p) {
+        case P_BELLY: return {32 * D, 22 * D, 32 * D, 0};
+        case P_CHEST: return {30 * D, 20 * D, 34 * D, 0};
+        case P_HEAD: return {42 * D, 32 * D, 65 * D, 0};
+        case P_UARM_L: case P_UARM_R: return {112 * D, 100 * D, 118 * D, -62 * D};
+        case P_LARM_L: case P_LARM_R: return {74 * D, 5 * D, 88 * D, -72 * D};
+        case P_HAND_L: case P_HAND_R: return {72 * D, 62 * D, 85 * D, 0};
+        case P_THIGH_L: case P_THIGH_R: return {74 * D, 42 * D, 45 * D, -46 * D};
+        case P_SHIN_L: case P_SHIN_R: return {72 * D, 4 * D, 12 * D, 70 * D};
+        case P_FOOT_L: case P_FOOT_R: return {52 * D, 16 * D, 16 * D, 12 * D};
+        default: return {30 * D, 30 * D, 30 * D, 0};
+    }
+}
 }  // namespace
 
 SimWorld::Impl::Impl(SimWorld& w) : w(w) {
@@ -60,6 +66,7 @@ SimWorld::Impl::Impl(SimWorld& w) : w(w) {
     phys = std::make_unique<PhysicsSystem>();
     phys->Init(4096, 0, 8192, 4096, bpLayers, objVsBp, objPair);
     phys->SetGravity(Vec3(0, -11, 0));
+    phys->SetContactListener(&listener);
     filter = new SameGroupFilter();
     combat = makeCombat();
 }
@@ -73,6 +80,7 @@ void SimWorld::loadArena(uint16_t id, uint32_t seed) {
     while (!st.pieces.empty()) removePiece(st.pieces.back().id);
     while (!st.weapons.empty()) removeWeapon(st.weapons.back().id);
     st.projectiles.clear(); st.props.clear(); st.pickups.clear();
+    im->clearProps(); im->crossings.clear(); im->thud.clear();
     for (auto b : im->statics) { im->bi().RemoveBody(b); im->bi().DestroyBody(b); }
     im->statics.clear();
     im->combat = makeCombat();
@@ -95,6 +103,8 @@ void SimWorld::loadArena(uint16_t id, uint32_t seed) {
         bs.mFriction = 0.8f;
         im->statics.push_back(im->bi().CreateAndAddBody(bs, EActivation::DontActivate));
     }
+    im->loadProps();
+    im->phys->OptimizeBroadPhase();
 }
 const ArenaDef* SimWorld::arena() const { return im->arena.get(); }
 
@@ -118,23 +128,44 @@ void SimWorld::Impl::removePieceBody(uint32_t id) {
         if (j.a != id && j.b != id) return false;
         phys->RemoveConstraint(j.c); return true;
     });
+    for (auto& [wid, x] : wb) if (x.grip && x.gripPiece == id) { phys->RemoveConstraint(x.grip); x.grip = nullptr; x.gripPiece = 0; }
     if (auto it = pb.find(id); it != pb.end()) { bi().RemoveBody(it->second.body); bi().DestroyBody(it->second.body); pb.erase(it); }
 }
 void SimWorld::Impl::addJoint(uint32_t a, uint32_t b, PartId child, Vector3 la, Vector3 lb) {
-    const PartInfo& pi = partInfo(child);
+    const Limit lim = limitOf(child);
     SwingTwistConstraintSettings s;
     s.mSpace = EConstraintSpace::LocalToBodyCOM;
     s.mPosition1 = J(la - pb[a].com); s.mPosition2 = J(lb - pb[b].com);
-    s.mTwistAxis1 = s.mTwistAxis2 = -Vec3::sAxisY();
+    s.mTwistAxis2 = -Vec3::sAxisY(); s.mTwistAxis1 = Quat::sRotation(Vec3::sAxisX(), lim.centre) * -Vec3::sAxisY();
     s.mPlaneAxis1 = s.mPlaneAxis2 = Vec3::sAxisX();
-    s.mNormalHalfConeAngle = s.mPlaneHalfConeAngle = pi.swing;
-    s.mTwistMinAngle = pi.twistMin; s.mTwistMaxAngle = pi.twistMax;
-    s.mMaxFrictionTorque = 2.0f;
+    s.mNormalHalfConeAngle = lim.bend; s.mPlaneHalfConeAngle = lim.spread;     // normal cone = rotation about the plane axis (X)
+    s.mTwistMinAngle = -lim.twist; s.mTwistMaxAngle = lim.twist;
+    s.mMaxFrictionTorque = child == P_UARM_L || child == P_UARM_R || child == P_THIGH_L || child == P_THIGH_R || child <= P_HEAD ? 4.f : 1.5f;
     BodyID ids[2] = {pb[a].body, pb[b].body};
     BodyLockMultiWrite lock(phys->GetBodyLockInterfaceNoLock(), ids, 2);
     Joint j{a, b, child, la, lb, s.Create(*lock.GetBody(0), *lock.GetBody(1))};
     phys->AddConstraint(j.c);
     joints.push_back(j);
+}
+// Anatomical limits only bind limp joints. A muscle-driven pose is already anatomical, and a limit would fight it.
+void SimWorld::Impl::limitJoints() {
+    std::unordered_map<uint32_t, bool> limp;
+    for (auto& p : w.st.pieces) {
+        const Actor* a = p.attached ? w.st.actor(p.actor) : nullptr;
+        auto it = a ? acts.find(a->id) : acts.end();
+        bool l = limp[p.id] = it == acts.end() || !it->second.hasTarget || it->second.s.strength[p.part] < .3f;
+        // muscles place the feet, not friction: a grippy heel would lock a foot that comes down askew
+        if (auto b = pb.find(p.id); b != pb.end() && b->second.slick == l) { b->second.slick = !l; bi().SetFriction(b->second.body, l ? .9f : .12f); }
+    }
+    for (auto& j : joints) {
+        bool want = limp[j.a] || limp[j.b];
+        if (want == j.limited) continue;
+        j.limited = want;
+        auto* c = static_cast<SwingTwistConstraint*>(j.c.GetPtr()); const Limit l = limitOf(j.child);
+        c->SetNormalHalfConeAngle(want ? l.bend : JPH_PI); c->SetPlaneHalfConeAngle(want ? l.spread : JPH_PI);
+        c->SetTwistMinAngle(want ? -l.twist : -JPH_PI); c->SetTwistMaxAngle(want ? l.twist : JPH_PI);
+        c->SetMaxFrictionTorque(want ? (j.child <= P_HEAD || j.child == P_UARM_L || j.child == P_UARM_R || j.child == P_THIGH_L || j.child == P_THIGH_R ? 4.f : 1.5f) : 0.f);
+    }
 }
 // Flood-fill joints from the chest: whatever cannot be reached has come off.
 void SimWorld::Impl::refreshAttachment(uint16_t actor) {
@@ -177,9 +208,35 @@ void SimWorld::Impl::refreshAttachment(uint16_t actor) {
     }
     for (int h = 0; h < 2; h++) {   // weapon follows its hand down
         PartId hp = h ? P_HAND_L : P_HAND_R;
-        if (a->weapon[h] && !a->piece[hp]) w.drop(actor, h);
+        uint32_t wid = a->weapon[h];
+        if (!wid || a->piece[hp]) continue;
+        w.drop(actor, h);
+        Piece* hand = w.st.piece(before[hp]); WeaponEntity* e = w.st.weapon(wid);
+        if (!hand || !e || length(hand->x.pos - e->x.pos) > .25f) continue;
+        gripWith(*e, hand->id);                      // the fingers have not let go yet
     }
     for (int p = 0; p < PART_COUNT; p++) if (!a->piece[p]) a->disabledParts |= 1u << p;
+}
+
+// Ties a weapon to a hand that no longer steers it: severed, or on a fighter who has been knocked over.
+void SimWorld::Impl::gripWith(WeaponEntity& e, uint32_t hand) {
+    Weap& wp = wb[e.id]; auto hb = pb.find(hand);
+    releaseGrip(e);
+    if (hb == pb.end()) return;
+    FixedConstraintSettings fs; fs.mAutoDetectPoint = true;
+    BodyID ids[2] = {hb->second.body, wp.body};
+    BodyLockMultiWrite lock(phys->GetBodyLockInterfaceNoLock(), ids, 2);
+    if (!lock.GetBody(0) || !lock.GetBody(1)) return;
+    wp.grip = fs.Create(*lock.GetBody(0), *lock.GetBody(1)); wp.gripPiece = hand;
+    phys->AddConstraint(wp.grip);
+    lock.GetBody(1)->SetCollisionGroup(CollisionGroup(filter, hb->second.group, 0));
+    lock.GetBody(1)->GetMotionProperties()->SetGravityFactor(1);
+}
+void SimWorld::Impl::releaseGrip(WeaponEntity& e) {
+    Weap& wp = wb[e.id];
+    if (wp.grip) phys->RemoveConstraint(wp.grip);
+    wp.grip = nullptr; wp.gripPiece = 0;
+    if (e.holder) bi().SetGravityFactor(wp.body, 0);
 }
 
 uint16_t SimWorld::spawnActor(const BodyDef& body, Team team, Vector3 pos, float yaw, const uint16_t armor[PART_COUNT]) {
@@ -209,14 +266,16 @@ uint16_t SimWorld::spawnActor(const BodyDef& body, Team team, Vector3 pos, float
     auto& act = im->acts[a.id];
     std::fill(act.s.strength, act.s.strength + PART_COUNT, 1.f);
     act.s.intent.yaw = yaw;
-    float r = .27f * body.bulk, h = body.height;
+    float r = std::min(.25f * body.bulk, .42f), h = body.height;
     CharacterVirtualSettings cs;
-    cs.mShape = RotatedTranslatedShapeSettings(Vec3(0, h * .5f, 0), Quat::sIdentity(), new CapsuleShape(h * .5f - r, r)).Create().Get();
+    act.tall = RotatedTranslatedShapeSettings(Vec3(0, h * .5f, 0), Quat::sIdentity(), new CapsuleShape(std::max(.05f, h * .5f - r), r)).Create().Get();
+    act.flat = RotatedTranslatedShapeSettings(Vec3(0, r * .8f, 0), Quat::sIdentity(), new SphereShape(r * .8f)).Create().Get();
+    cs.mShape = act.tall; cs.mMass = 80; cs.mMaxStrength = 260;
     cs.mMaxSlopeAngle = DegreesToRadians(50);
     cs.mSupportingVolume = Plane(Vec3::sAxisY(), -r);
     act.ch = new CharacterVirtual(&cs, J(pos), Quat::sIdentity(), 0, im->phys.get());
     act.ch->SetCharacterVsCharacterCollision(&im->charCol);
-    im->charCol.Add(act.ch);
+    im->charCol.Add(act.ch); act.solid = true;
     return a.id;
 }
 void SimWorld::removePiece(uint32_t id) {
@@ -231,7 +290,7 @@ void SimWorld::removeActor(uint16_t id) {
     std::vector<uint32_t> ids;
     for (auto& p : st.pieces) if (p.actor == id) ids.push_back(p.id);
     for (auto i : ids) removePiece(i);
-    if (auto it = im->acts.find(id); it != im->acts.end()) { im->charCol.Remove(it->second.ch); im->acts.erase(it); }
+    if (auto it = im->acts.find(id); it != im->acts.end()) { if (it->second.solid) im->charCol.Remove(it->second.ch); im->acts.erase(it); }
     std::erase_if(st.actors, [&](Actor& x) { return x.id == id; });
     for (auto& s : st.run.players) if (s.actor == id) s.actor = 0;
 }
@@ -369,7 +428,8 @@ void SimWorld::equip(uint16_t actor, uint32_t weapon, int hand) {
     if (!a || !e || e->holder || a->partDisabled(hand ? P_HAND_L : P_HAND_R)) return;
     if (a->weapon[hand]) drop(actor, hand);
     a->weapon[hand] = weapon; e->holder = actor; e->hand = (uint8_t)hand;
-    PoseInput in{a, &im->acts[actor].s, a->pos, {}, hand ? nullptr : e, hand ? e : nullptr};
+    a->draw = 0;
+    PoseInput in{a, &im->acts[actor].s, a->pos, {}, st.weapon(a->weapon[0]), st.weapon(a->weapon[1])};
     e->vel = e->angVel = {};
     e->x = e->prevX = weaponTarget(in, hand);
     im->makeWeaponBody(*e, true);
@@ -382,6 +442,7 @@ void SimWorld::drop(uint16_t actor, int hand) {
     if (!e) return;
     e->holder = 0;
     im->makeWeaponBody(*e, false);
+    a->draw = 0;
 }
 uint32_t SimWorld::spawnProjectile(uint16_t def, uint16_t owner, Vector3 pos, Vector3 vel) {
     Projectile p;
@@ -395,21 +456,64 @@ uint32_t SimWorld::spawnProjectile(uint16_t def, uint16_t owner, Vector3 pos, Ve
 void SimWorld::setIntent(uint16_t actor, const Intent& in) { if (auto* s = actorSim(actor)) s->intent = in; }
 ActorSim* SimWorld::actorSim(uint16_t id) { auto it = im->acts.find(id); return it == im->acts.end() ? nullptr : &it->second.s; }
 void SimWorld::impulse(uint32_t id, Vector3 pt, Vector3 imp) {
-    if (auto it = im->pb.find(id); it != im->pb.end()) im->bi().AddImpulse(it->second.body, J(imp), J(pt));
+    auto it = im->pb.find(id);
+    if (it == im->pb.end()) return;
+    im->bi().AddImpulse(it->second.body, J(imp), J(pt));
+    // A living body answers: the struck part gives way for a moment and the whole fighter is moved a little.
+    const Piece* p = st.piece(id); Actor* a = p && p->attached ? st.actor(p->actor) : nullptr;
+    if (!a || !a->alive) return;
+    float J_ = length(imp), m = partInfo(a->body, p->part).mass;
+    if (J_ < .8f) return;
+    weaken(a->id, p->part, std::max(.12f, 1 - .055f * J_ / sqrtf(m)));
+    const bool trunk = p->part <= P_HEAD, leg = p->part >= P_THIGH_L;
+    shove(a->id, imp * ((trunk ? .026f : leg ? .018f : .010f) * 74 / std::max(40.f, 74 * a->body.bulk * a->body.bulk * a->body.height / 1.8f)));
+}
+void SimWorld::shove(uint16_t id, Vector3 v) {
+    auto it = im->acts.find(id); Actor* a = st.actor(id);
+    if (it == im->acts.end() || !a || !a->alive) return;
+    ActorSim& s = it->second.s;
+    if (s.knock > 0) return;
+    s.push += Vector3{v.x, 0, v.z};
+    if (float l = length(s.push); l > 9) s.push = s.push * (9 / l);
+    if (float l = length(s.push); l > 1.6f) s.stumble = std::max(s.stumble, std::min(.7f, (l - 1.2f) * .13f));
 }
 void SimWorld::weaponImpulse(uint32_t id, Vector3 pt, Vector3 imp) {
-    if (auto it = im->wb.find(id); it != im->wb.end()) im->bi().AddImpulse(it->second.body, J(imp), J(pt));
+    auto it = im->wb.find(id);
+    if (it == im->wb.end()) return;
+    WeaponEntity* e = st.weapon(id);
+    if (e && it->second.hasBall && length(pt - it->second.ball) < .18f) {      // the ball of a flail was hit
+        it->second.ballVel += imp / std::max(.3f, weaponDef(e->def).mass * .6f); return;
+    }
+    im->bi().AddImpulse(it->second.body, J(imp), J(pt));
 }
 void SimWorld::scaleWeaponVelocity(uint32_t id, float lin, float ang) {
     auto it = im->wb.find(id);
     if (it == im->wb.end()) return;
     auto& bi = im->bi();
     bi.SetLinearAndAngularVelocity(it->second.body, bi.GetLinearVelocity(it->second.body) * lin, bi.GetAngularVelocity(it->second.body) * ang);
+    it->second.ballVel = it->second.ballVel * lin;
     if (auto* e = st.weapon(id)) { e->vel = e->vel * lin; e->angVel = e->angVel * ang; }
 }
 void SimWorld::weaken(uint16_t actor, PartId part, float s) { if (auto* a = actorSim(actor)) a->strength[part] = std::min(a->strength[part], s); }
-void SimWorld::knockdown(uint16_t actor, float sec) { if (auto* a = actorSim(actor)) { a->knock = std::max(a->knock, sec); a->rise = 0; } }
-void SimWorld::setLimp(uint16_t actor) { if (auto* a = actorSim(actor)) { a->knock = 1e9f; a->rise = 0; } drop(actor, 0); drop(actor, 1); }
+void SimWorld::knockdown(uint16_t actor, float sec) {
+    auto it = im->acts.find(actor); Actor* a = st.actor(actor);
+    if (it == im->acts.end() || !a) return;
+    ActorSim& s = it->second.s;
+    if ((a->status & ST_DOWN) && it->second.wasDown == false && s.crawl > .5f) return;   // already crawling with a hand on the wound
+    if ((a->status & ST_DOWN) && it->second.downT > 1.1f) return;
+    s.knock = std::max(s.knock, sec);
+}
+void SimWorld::setLimp(uint16_t actor) {
+    auto it = im->acts.find(actor); Actor* a = st.actor(actor);
+    if (it == im->acts.end() || !a) return;
+    Impl::Act& c = it->second;
+    const uint16_t legs = 1u << P_THIGH_L | 1u << P_SHIN_L | 1u << P_THIGH_R | 1u << P_SHIN_R | 1u << P_BELLY | 1u << P_PELVIS;
+    if (!a->piece[P_HEAD] && c.s.knock <= 0 && c.s.crawl < .3f && c.s.rise > .9f && !(a->disabledParts & legs) && c.lastStand <= 0) {
+        c.lastStand = im->rng.range(.6f, 1.5f); return;      // the body staggers on for a moment without its head
+    }
+    c.lastStand = 0; c.s.knock = 1e9f;
+    drop(actor, 0); drop(actor, 1);
+}
 Vector3 SimWorld::pointVelocity(uint32_t id, Vector3 pt) const {
     auto it = im->pb.find(id);
     return it == im->pb.end() ? Vector3{} : R(im->bi().GetPointVelocity(it->second.body, J(pt)));
@@ -424,87 +528,6 @@ bool SimWorld::rayStatic(Vector3 a, Vector3 b, Vector3* hit, Vector3* nrm) const
 }
 
 // ------------------------------------------------------------------------------- tick
-void SimWorld::Impl::control(float dt) {
-    for (auto& a : w.st.actors) {
-        Act& c = acts[a.id]; ActorSim& s = c.s;
-        const Intent& in = s.intent;
-        bool down = s.knock > 0 || !a.alive;
-        Vector3 v = R(c.ch->GetLinearVelocity());
-        if (down) {
-            s.knock -= dt;
-            a.status |= ST_KNOCKED;
-            if (Piece* p = w.st.piece(a.piece[P_PELVIS])) {   // capsule follows the fallen body
-                Vector3 g = p->x.pos, h;
-                if (w.rayStatic(g + Vector3{0, .3f, 0}, g - Vector3{0, 2, 0}, &h)) g.y = h.y; else g.y -= .9f;
-                c.ch->SetPosition(J(g)); c.ch->SetLinearVelocity(Vec3::sZero());
-                a.pos = g;
-            }
-            continue;
-        }
-        a.status &= ~ST_KNOCKED;
-        s.rise = std::min(1.f, s.rise + dt * 1.2f);
-        a.yaw = wrapAngle(a.yaw + std::clamp(wrapAngle(in.yaw - a.yaw), -9 * dt, 9 * dt));
-        a.pitch = std::clamp(in.pitch, -1.3f, 1.3f);
-        a.blade = {std::clamp(in.blade.x, -1.f, 1.f), std::clamp(in.blade.y, -1.f, 1.f)};
-        bool sprint = (in.buttons & B_SPRINT) && in.move.y > .3f;
-        Vector3 want = (yawForward(a.yaw) * in.move.y + yawRight(a.yaw) * in.move.x) * s.moveSpeed * (sprint ? 1.6f : 1.f) * s.rise;
-        s.grounded = c.ch->GetGroundState() == CharacterVirtual::EGroundState::OnGround;
-        Vector3 hv = moveTowards({v.x, 0, v.z}, want, (s.grounded ? 30.f : 6.f) * dt);
-        float vy = s.grounded ? std::max(0.f, v.y - 11 * dt) : v.y - 11 * dt;
-        if (s.grounded) vy = (in.buttons & B_JUMP) && s.rise > .9f ? 4.6f : -.5f;
-        c.ch->SetLinearVelocity(J(Vector3{hv.x, vy, hv.z}));
-        CharacterVirtual::ExtendedUpdateSettings us;
-        c.ch->ExtendedUpdate(dt, phys->GetGravity(), us, {}, staticOnly, {}, {}, *temp);
-        a.pos = R(c.ch->GetPosition());
-        s.vel = R(c.ch->GetLinearVelocity());
-        float sp = sqrtf(s.vel.x * s.vel.x + s.vel.z * s.vel.z), g0 = s.gait;
-        s.gait += sp * dt * 3.1f / (a.body.height / 1.8f);
-        if (sp > .5f && s.grounded && floorf(s.gait / PI) != floorf(g0 / PI)) w.emit({EV_FOOTSTEP, M_STONE, 0, a.id, 0, a.pos, {}, {}, sp});
-        if (a.pos.y < -30) a.alive = false;
-    }
-}
-void SimWorld::Impl::drive(float dt) {
-    for (auto& a : w.st.actors) {
-        Act& c = acts[a.id]; ActorSim& s = c.s;
-        PoseInput in{&a, &s, a.pos, s.vel, w.st.weapon(a.weapon[0]), w.st.weapon(a.weapon[1])};
-        for (int k = 0; k < PART_COUNT; k++) if (!a.partDisabled((PartId)k)) s.strength[k] = std::min(1.f, s.strength[k] + s.recover * dt);
-        if (s.knock > 0 || !a.alive) continue;
-        Xform t[PART_COUNT];
-        computePose(in, t);
-        for (int k = 0; k < PART_COUNT; k++) {
-            if (!a.piece[k]) continue;
-            float str = s.strength[k] * s.rise;
-            if (str <= 0.01f) continue;
-            PieceBody& b = pb[a.piece[k]]; Piece* p = w.st.piece(a.piece[k]);
-            Vector3 v = R(bi().GetLinearVelocity(b.body)), o = R(bi().GetAngularVelocity(b.body));
-            float gain = .35f / dt;
-            Vector3 tv = (t[k].apply(b.com) - p->x.apply(b.com)) * gain, to = angVelTo(p->x.rot, t[k].rot, gain);
-            float l = length(tv); if (l > 14) tv = tv * (14 / l);
-            l = length(to); if (l > 25) to = to * (25 / l);
-            float mix = .55f * str;
-            bi().SetLinearAndAngularVelocity(b.body, J(lerp(v, tv, mix)), J(lerp(o, to, mix)));
-        }
-        for (int h = 0; h < 2; h++) {
-            WeaponEntity* e = h ? const_cast<WeaponEntity*>(in.left) : const_cast<WeaponEntity*>(in.right);
-            if (!e) continue;
-            Weap& wp = wb[e->id];
-            const WeaponDef& d = weaponDef(e->def);
-            Xform tg = weaponTarget(in, h);
-            float arm = std::min({s.strength[h ? P_HAND_L : P_HAND_R], s.strength[h ? P_LARM_L : P_LARM_R], s.strength[h ? P_UARM_L : P_UARM_R]});
-            float force = arm * s.rise * s.weaponForce * d.speed * (d.twoHanded ? 1.6f : 1.f);
-            Vector3 v = R(bi().GetLinearVelocity(wp.body)), o = R(bi().GetAngularVelocity(wp.body));
-            Vector3 to = angVelTo(e->x.rot, tg.rot, 22);
-            float l = length(to); if (l > 26) to = to * (26 / l);
-            float inertia = std::max(.03f, d.mass * d.length * d.length * .33f);
-            o = moveTowards(o, to, 130 * force / inertia * dt);
-            Vector3 r = e->x.dir(wp.com);
-            Vector3 tv = (tg.pos - e->x.pos) * 22 + s.vel;            // velocity wanted at the grip
-            l = length(tv); if (l > 12) tv = tv * (12 / l);
-            v = moveTowards(v, tv + cross(o, r), 420 * force / d.mass * dt);
-            bi().SetLinearAndAngularVelocity(wp.body, J(v), J(o));
-        }
-    }
-}
 void SimWorld::Impl::sync() {
     for (auto& p : w.st.pieces) {
         auto& b = pb[p.id];
@@ -521,15 +544,56 @@ void SimWorld::Impl::sync() {
         const WeaponDef& d = weaponDef(e.def);
         float tip = e.holder ? length(e.vel + cross(e.angVel, e.x.dir({0, d.length - b.com.y, 0}))) : 0;
         if (tip > 9 && b.whoosh <= 0) { w.emit({EV_SWING, d.mat, 0, e.id, 0, e.x.apply({0, d.length, 0}), {}, {}, tip}); b.whoosh = .25f; }
-        b.whoosh -= SIM_DT;
+        b.whoosh -= SIM_DT; b.age = e.holder ? 0 : b.age + SIM_DT;
+    }
+    for (auto& p : w.st.projectiles) {
+        const Xform* on = nullptr;
+        if (auto* q = w.st.piece(p.stuckPiece)) on = &q->x; else if (auto* e = w.st.weapon(p.stuckPiece)) on = &e->x;
+        if (on) { p.prevX = p.x; p.x = on->mul(p.stuckLocal); }
+    }
+}
+// Keeps the arena playable after a massacre: small, old and distant remains go first, whole corpses last.
+void SimWorld::Impl::cleanup(float) {
+    if (w.st.tick % 30) return;
+    const size_t BUDGET = 250;
+    auto away = [&](Vector3 p) { float d = 40; for (auto& a : w.st.actors) if (a.player >= 0) d = std::min(d, length(a.pos - p)); return d; };
+    std::vector<uint32_t> fallen;
+    for (auto& p : w.st.pieces) if (p.x.pos.y < -25 && !p.attached) fallen.push_back(p.id);
+    for (auto id : fallen) w.removePiece(id);
+    if (w.st.pieces.size() > BUDGET) {
+        std::vector<std::pair<float, uint32_t>> v;
+        for (auto& p : w.st.pieces) if (!p.attached && p.age > 3)
+            v.push_back({p.age * .25f + away(p.x.pos) * 1.2f - 1500 * std::min(.02f, p.flesh ? p.flesh->volume() : 0.f), p.id});
+        std::sort(v.rbegin(), v.rend());
+        size_t over = std::min({w.st.pieces.size() - BUDGET, v.size(), (size_t)12});
+        for (size_t k = 0; k < over; k++) w.removePiece(v[k].second);
+        if (over == 0 || w.st.pieces.size() > BUDGET + 24) {
+            uint16_t worst = 0; float best = 6;
+            for (auto& a : w.st.actors) if (!a.alive && a.player < 0) { float q = acts[a.id].deadT + away(a.pos); if (q > best) { best = q; worst = a.id; } }
+            if (worst) w.removeActor(worst);
+        }
+    }
+    int loose = 0; for (auto& e : w.st.weapons) loose += !e.holder;
+    while (loose-- > 26) {
+        uint32_t id = 0; float best = 20;
+        for (auto& e : w.st.weapons) if (!e.holder) { float q = wb[e.id].age + away(e.x.pos) * 2; if (q > best) { best = q; id = e.id; } }
+        if (!id) break;
+        w.removeWeapon(id);
     }
 }
 void SimWorld::step() {
     st.tick++; st.time += SIM_DT;
     im->control(SIM_DT);
     im->drive(SIM_DT);
+    im->limitJoints();
+    im->syncProps(SIM_DT, true);
     im->phys->Update(SIM_DT, 1, im->temp.get(), im->jobs.get());
     im->sync();
+    im->syncProps(SIM_DT, false);
+    im->flails(SIM_DT);
+    im->clashes(SIM_DT);
+    im->drainContacts(SIM_DT);
     combatStep(*im->combat, *this, SIM_DT);
     vitalsStep(*this, SIM_DT);
+    im->cleanup(SIM_DT);
 }

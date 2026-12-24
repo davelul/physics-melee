@@ -42,13 +42,13 @@ void SimWorld::Impl::setCapsule(Actor& a, Act& c, bool isSolid, bool lying) {
 // Feet are planted in the world and only move in steps, so nothing skates.
 void SimWorld::Impl::stepFeet(Actor& a, Act& c, float dt) {
     ActorSim& s = c.s;
-    const float k = a.body.height / 1.8f, w = k * a.body.bulk;
+    const float k = a.body.height / 1.8f, bw = k * a.body.bulk;
     const Vector3 f = yawForward(a.yaw), r = yawRight(a.yaw), v = flat(s.vel);
     const float speed = length(v), moving = saturate(speed / 1.2f);
     auto ground = [&](Vector3 p) { Vector3 h; p.y = a.pos.y + .45f; return w.rayStatic(p, p - Vector3{0, .9f, 0}, &h) ? h.y : a.pos.y; };
     auto base = [&](int i) {
-        float sg = i ? 1.f : -1.f, still = 1 - moving, wide = (.125f + .03f * s.guard) * w * (1 - .35f * moving);
-        return a.pos + r * (sg * wide) + f * ((i ? -.15f : .15f) * k * still);
+        float sg = i ? 1.f : -1.f, still = 1 - moving, wide = (.140f + .03f * s.guard) * bw * (1 - .35f * moving);
+        return a.pos + r * (sg * wide) + f * ((i ? -.20f : .19f) * k * still);
     };
     auto footYaw = [&](int i) { return a.yaw - (i ? .62f : -.05f) * (1 - moving); };
     if (!s.feetInit) {
@@ -127,10 +127,18 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     const bool spine = has(P_PELVIS) && has(P_BELLY), down = a.status & ST_DOWN;
     const int lost = (s.legScore[0] <= 0) + (s.legScore[1] <= 0);
     if (lost != 1 || !spine || down) s.hop = 0;
+    // some fight on for a few hops before they fall
+    if (lost == 1 && !down && spine && s.hop == 0 && a.player < 0 && a.id % 3 == 0 && s.rise >= 1 && s.knock <= 0) s.hop = 2.5f;
     const bool mustCrawl = down || !spine || lost == 2 || (lost == 1 && s.hop <= 0);
+    c.downT = down ? c.downT + dt : 0;
 
     if (s.knock > 0) {
-        if (!c.wasDown) { c.wasDown = true; c.hasTarget = false; s.kickT = s.thrustT = s.dodge = 0; a.draw = 0; }
+        if (!c.wasDown) {
+            for (int h = 0; h < 2; h++) if (auto* e = w.st.weapon(a.weapon[h])) {
+                uint32_t hand = a.piece[h || weaponDef(e->def).cls == WC_BOW ? P_HAND_L : P_HAND_R];
+                if (Piece* p = w.st.piece(hand); p && length(p->x.pos - e->x.pos) < .3f) gripWith(*e, hand); else w.drop(a.id, h);
+            }
+            c.wasDown = true; c.hasTarget = false; s.kickT = s.thrustT = s.dodge = 0; a.draw = 0; }
         s.knock -= dt; a.status |= ST_KNOCKED; s.rise = 0; s.feetInit = false; s.push = {}; c.hv = {}; s.grounded = true;
         setCapsule(a, c, false, true);
         if (Piece* p = w.st.piece(a.piece[P_PELVIS] ? a.piece[P_PELVIS] : a.piece[P_CHEST])) {   // the capsule follows the fallen body
@@ -149,13 +157,15 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
         }
         return;
     }
-    if (c.wasDown) { c.wasDown = false; a.status &= ~ST_KNOCKED; a.poise = std::max(a.poise, .6f); }
+    if (c.wasDown) {
+        for (uint32_t id : a.weapon) if (auto* e = w.st.weapon(id)) releaseGrip(*e);
+        c.wasDown = false; a.status &= ~ST_KNOCKED; a.poise = std::max(a.poise, .6f); }
     a.status &= ~ST_KNOCKED;
 
     // a leg or the back gives way
     if (mustCrawl && s.crawl < .5f && s.rise >= .6f) {
-        if (lost == 1 && !down && spine && s.hop == 0 && a.player < 0 && a.id % 3 == 0 && s.idle >= 0 && s.rise >= 1 && s.legScore[0] + s.legScore[1] > .9f && !(s.hop < 0)) s.hop = 2.5f;
-        else { w.knockdown(a.id, down ? .9f : .7f); return; }
+        w.knockdown(a.id, down ? .9f : .7f);
+        if (s.knock > 0) return;
     }
     if (s.hop > 0) { s.hop -= dt; if (s.hop <= 0) s.hop = -1; }
     if (lost == 1 && s.crawl > .9f && a.player >= 0 && (pressed & B_JUMP) && a.stamina > .3f && !down) { s.hop = 5; s.rise = .05f; s.prone = true; a.stamina -= .2f; }
@@ -170,7 +180,6 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     a.pitch = std::clamp(in.pitch, -1.3f, 1.3f);
     a.blade = {std::clamp(in.blade.x, -1.f, 1.f), std::clamp(in.blade.y, -1.f, 1.f)};
     s.stumble = std::max(0.f, s.stumble - dt);
-    a.poise = std::min(1.f, a.poise + (s.stumble > 0 ? .1f : .3f) * dt);
 
     // blade speed asked for decides how far the arm reaches
     float bv = Vector2Distance(a.blade, s.prevBlade) / dt;
@@ -194,7 +203,7 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     if (crawling) {
         float pull = .55f + .45f * sinf(s.gait * 2 + .6f);
         float arms = .35f + .65f * (.5f * has(P_LARM_L) + .5f * has(P_LARM_R));
-        wish = (f * std::max(mv.y, -.5f) + r * (mv.x * .5f)) * ((down ? .40f : lost == 1 ? 1.15f : .85f) * arms * pull * saturate(s.rise * 2));
+        wish = (f * std::max(mv.y, -.5f) + r * (mv.x * .5f)) * ((down ? .40f : lost == 1 ? 1.5f : 1.15f) * arms * pull * saturate(s.rise * 2));
     }
     if (sprint && length(wish) > 1) { a.stamina -= .085f * dt; s.idle = 0; }
     if (s.hop > 0 && length(wish) > .5f) { a.stamina -= .12f * dt; s.idle = 0; }
@@ -213,7 +222,7 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     if (s.grounded) {
         vy = -.4f;
         if ((pressed & B_JUMP) && up > .9f && !crawling && a.stamina > .06f && s.hop <= 0) {
-            vy = 4.7f * (.6f + .4f * legs); a.stamina -= .06f; s.idle = 0; s.grounded = false;
+            vy = 4.0f * (.6f + .4f * legs); a.stamina -= .06f; s.idle = 0; s.grounded = false;
             w.emit({EV_JUMP, M_NONE, 0, a.id, 0, a.pos, {}, {}, 1});
         }
         if (s.dodge > .2f) vy = 1.1f;
@@ -248,7 +257,7 @@ void SimWorld::Impl::controlActor(Actor& a, Act& c, float dt) {
     s.twistHip += (tw * .5f - s.twistHip) * ease(dt, 17 * hold);
     s.twistChest += (tw - s.twistChest) * ease(dt, (11 + 5 * s.power) * hold);
 
-    Vector3 lean = accel * .011f + flat(s.vel) * .017f + s.push * .055f + f * (.05f * s.swing);
+    Vector3 lean = accel * .011f + flat(s.vel) * (.014f + .003f * length(flat(s.vel))) + s.push * .055f + f * (.05f * s.swing);
     if (s.dodge > 0) lean += normalize(c.hv, f) * .28f;
     if (s.stumble > 0) lean += Vector3{sinf(s.time * 9 + a.id), 0, cosf(s.time * 7)} * (.12f * saturate(s.stumble * 2));
     s.lean += (limit(lean, .42f) - s.lean) * ease(dt, 9);
@@ -469,10 +478,10 @@ void SimWorld::Impl::kickHits(Actor& a, Act& c) {
         w.shove(victim, flat(dir) * (6.2f * str * powf(74 / m, .8f) * (shield ? .7f : 1.f)));
         os->lastHitBy = a.id;
         if (shield) { for (PartId p : {P_UARM_L, P_LARM_L, P_HAND_L}) w.weaken(victim, p, .15f); os->guard = 0; }
-        o->poise -= (shield ? .25f : .5f) * str * (74 / m) + (isfinite(os->rise) && os->crawl < .5f && os->hop > 0 ? 1 : 0);
-        if (o->poise <= 0) { w.knockdown(victim, 1.0f); o->poise = 1; }
-        else os->stumble = std::max(os->stumble, .45f);
-    }
+        if (os->hop > 0) w.knockdown(victim, 1.0f);
+        os->stumble = std::max(os->stumble, .45f);
+        if (!shield) { o->poise -= .28f * str * 74 / m; hurtBlunt(w, id, at, dir, 38 * str * str, .06f, a.id); }
+    } else hurtBlunt(w, id, at, dir, 45 * str * str, .06f, a.id);
     w.emit({EV_KICK, M_NONE, 0, a.id, id, at, dir, {}, 1});
 }
 void SimWorld::Impl::punchHits(Actor& a, Act& c, float dt) {
@@ -497,8 +506,8 @@ void SimWorld::Impl::punchHits(Actor& a, Act& c, float dt) {
             w.shove(victim, flat(dir) * (.10f * sp));
             if (auto* os = w.actorSim(victim)) os->lastHitBy = a.id;
             float E = .5f * 1.6f * sp * sp * s.weaponForce;       // fist and forearm
-            w.emit({EV_CRUSH, M_BONE, 0, id, 0, tip, rel, {}, E});
             c.punchHit[h] = .3f;
+            hurtBlunt(w, id, tip, dir, E * 1.4f, .04f, a.id);
             break;
         }
     }
@@ -539,8 +548,9 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
         auto az = [&](Vector3 q) { return wrapAngle(a.yaw - atan2f(q.x, q.z)); };   // + = right, always travels past the front
         Vector3 next = goal; float extra = 0;
         float a0 = az(dir), a1 = az(goal), level = std::max(length(flat(dir)), .01f) * std::max(length(flat(goal)), .01f);
-        if (fabsf(a1 - a0) > 1.5f && level > .25f) {
-            float el = (asinf(std::clamp(dir.y, -1.f, 1.f)) + asinf(std::clamp(goal.y, -1.f, 1.f))) * .5f, am = a0 + copysignf(1.3f, a1 - a0);
+        if (fabsf(a1 - a0) > .7f && level > .2f) {       // aim a little ahead at a time: the straight way would arc over the head
+            float e0 = asinf(std::clamp(dir.y, -1.f, 1.f)), e1 = asinf(std::clamp(goal.y, -1.f, 1.f)), step = .55f / fabsf(a1 - a0);
+            float el = e0 + (e1 - e0) * std::min(1.f, step * 1.7f), am = a0 + (a1 - a0) * step;
             next = yawForward(a.yaw - am) * cosf(el) + Vector3{0, sinf(el), 0};
             extra = fabsf(a1 - am) * cosf(el);
         }
@@ -576,10 +586,12 @@ void SimWorld::Impl::driveWeapon(Actor& a, Act& c, WeaponEntity& e, const Xform&
     const float acc = ft.force * str / ft.massEff;
     Vector3 er = tg.pos - e.x.pos; float el = length(er);
     Vector3 des = (el > 1e-5f ? er * (std::min({20 * el, sqrtf(2 * acc * el), 9.f}) / el) : Vector3{}) + s.vel;
-    Vector3 grip = v - cross(R(bi().GetAngularVelocity(wp.body)), rc);
+    // velocities at the grip are taken over the whole tick (chords, not tangents) so a fast blade does not creep outward
+    auto turn = [&](Vector3 r, Vector3 w_, float t) { float l = length(w_); return l < 1e-4f ? r : Vector3RotateByAxisAngle(r, w_ / l, l * t); };
+    Vector3 grip = v - (rc - turn(rc, R(bi().GetAngularVelocity(wp.body)), -dt)) / dt;
     grip = towards(grip, des, (acc + 12) * dt);
     grip.y -= (1 - arm) * G * dt;
-    v = grip + cross(o, rc);
+    v = grip + (turn(rc, o, dt) - rc) / dt;
     bi().SetLinearAndAngularVelocity(wp.body, J(v), J(o));
 }
 
