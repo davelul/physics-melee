@@ -429,7 +429,7 @@ ANAT_FN int anat_inHead(vec3 p, float ref) {
 }
 ANAT_FN int anat_shaft(float d, float r) { return d > r ? 0 : d < r * 0.52f ? ANAT_MARROW : ANAT_BONE; }
 ANAT_FN int anat_inArm(vec3 p) {
-    float h = 0.0f, x = p.x, y = p.y, z = p.z;
+    float x = p.x, y = p.y, z = p.z;
     if (y > 1.135f) {
         float cx = 0.205f + 0.010f * anat_sat((1.44f - y) / 0.28f);
         float sb = length(p - vec3(0.200f, 1.440f, 0.0f));
@@ -748,7 +748,7 @@ ANAT_FN vec3 anat_paint(vec3 p, int part, int code, vec2 lat, float px, ANAT_OUT
         gloss = 0.6f;
         if (part < 4) {   // grey butterfly in white matter
             float zs = anat_spineZ(p.y), r = anat_key(p.y, 1.10f, 1.50f, 0.0225f, 0.0135f), z = p.z - zs + r + 0.0085f, ax = abs(p.x);
-            if (abs(z) < 0.0007f + 0.55f * ax && abs(ax - 0.0024f) < 0.0014f || (ax < 0.0024f && abs(z) < 0.0009f)) return vec3(0.93f, 0.50f, 0.56f);
+            if ((abs(z) < 0.0007f + 0.55f * ax && abs(ax - 0.0024f) < 0.0014f) || (ax < 0.0024f && abs(z) < 0.0009f)) return vec3(0.93f, 0.50f, 0.56f);
         }
         return vec3(1.0f, 0.95f, 0.70f);
     }
