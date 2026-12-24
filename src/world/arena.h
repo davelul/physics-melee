@@ -15,10 +15,17 @@ struct ArenaDef {
     std::shared_ptr<CpuMesh> visual;  // static scenery, world space
     std::vector<Prop> props;          // initial props
     std::vector<Vector3> enemySpawns, playerSpawns;
+    int floorColliders = 0;           // colliders[0..floorColliders) are ground, stairs and ramps; the rest are walls and obstacles
 };
 // Deterministic from (id, seed): host and client build the same arena.
 std::shared_ptr<const ArenaDef> buildArena(uint16_t id, uint32_t seed);
 int arenaCount();
+// Ground height at (x, z) including stairs and platforms, ignoring obstacles. 0 outside the floor.
+float arenaFloorHeight(const ArenaDef& a, float x, float z);
+// Origins: barrels, cage, column segment and statue head at their centre (dynamic bodies); spikes, brazier and saw at floor
+// level (local Y = 0 is the floor); the pendulum at its pivot, hanging along -Y and swinging about local Z.
+constexpr float PENDULUM_LEN = 5.9f, PENDULUM_BLADE = .95f;   // pivot to lowest point of the edge; radius of the edge arc
+constexpr float SPIKE_RISE = .55f;                             // spikes hide at floor level and shoot up this far
 CpuMesh buildPropMesh(PropType t);
 CpuMesh buildWeaponMesh(uint16_t weaponDef);      // weapon space
 CpuMesh buildProjectileMesh(uint16_t weaponDef);  // +Y = flight, origin at the tip
