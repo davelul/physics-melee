@@ -282,13 +282,19 @@ CpuMesh rock(V3 r, int detail, Rng& rng, float rough, uint8_t surf) {
             if (o.size() > 2) out.push_back(o);
         }
         if (rim.size() < 3) continue;
+        // points closer than a millimetre become one, in every face that uses them
+        Ring rep; for (auto& p : rim) { bool known = false; for (auto& q : rep) known |= length(p - q) < 2e-3f; if (!known) rep.push_back(p); }
+        for (auto& f : out) {
+            Ring o; for (V3 p : f) { for (auto& q : rep) if (length(p - q) < 2e-3f) { p = q; break; } if (o.empty() || length(o.back() - p) > 1e-6f) o.push_back(p); }
+            while (o.size() > 1 && length(o.back() - o[0]) < 1e-6f) o.pop_back();
+            f = o;
+        }
+        std::erase_if(out, [](const Ring& f) { return f.size() < 3; });
+        rim = rep; if (rim.size() < 3) continue;
         V3 c{}; for (auto& p : rim) c += p / (float)rim.size();
         V3 u = normalize(rim[0] - c), w = cross(n, u);
         std::sort(rim.begin(), rim.end(), [&](V3 a, V3 b) { return atan2f(dot(a - c, w), dot(a - c, u)) < atan2f(dot(b - c, w), dot(b - c, u)); });
-        Ring cap; for (auto& p : rim) if (cap.empty() || length(cap.back() - p) > 1e-3f) cap.push_back(p);
-        while (cap.size() > 1 && length(cap.back() - cap[0]) < 1e-3f) cap.pop_back();
-        if (cap.size() < 3) continue;
-        out.push_back(cap); faces = std::move(out);
+        out.push_back(rim); faces = std::move(out);
     }
     Soup s; uint8_t sh = (uint8_t)rng.range(108, 142);
     for (auto& f : faces) { for (auto& p : f) p = p * r; s.cap(f, false, surf, sh); }
