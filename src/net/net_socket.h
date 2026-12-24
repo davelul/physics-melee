@@ -36,6 +36,12 @@ public:
     void close(uint32_t data, const std::vector<uint8_t>& farewell);
     float rtt(int peer) const;                                    // ms
     std::string peerText(int peer) const;
+#ifdef __EMSCRIPTEN__                                             // net_web.cpp: WebRTC, a room code takes the place of an address
+    bool connectRoom(const std::string& code);
+    std::string room() const;                                     // the code friends type to get in
+    bool roomOpen() const;                                        // friends can find it right now
+    std::string problem() const;                                  // Norwegian; why connecting does not work, or empty
+#endif
     // Datagrams that are not ENet's (LAN discovery). Return true if consumed; put a reply in `reply` to answer.
     std::function<bool(const uint8_t* d, size_t n, std::vector<uint8_t>& reply)> onRaw;
     struct Impl; std::unique_ptr<Impl> im;

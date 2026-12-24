@@ -1,0 +1,11 @@
+# Copies the page next to the compiled game and stamps it with a hash of what it loads.
+set(all "")
+foreach(f ${OUT}/roedsnitt.js ${OUT}/roedsnitt.wasm ${OUT}/lyd.wasm ${SRC}/src/web/lyd.js)
+  file(MD5 ${f} h)
+  string(APPEND all ${h})
+endforeach()
+string(MD5 RS_VERSION "${all}")
+string(SUBSTRING ${RS_VERSION} 0 10 RS_VERSION)
+configure_file(${SRC}/src/web/index.html ${OUT}/index.html @ONLY)
+configure_file(${SRC}/src/web/lyd.js ${OUT}/lyd.js COPYONLY)
+configure_file(${SRC}/docs/TREDJEPARTSLISENSER.txt ${OUT}/lisenser.txt COPYONLY)

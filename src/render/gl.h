@@ -8,16 +8,26 @@
 #include <vector>
 #include "core/vec.h"
 #include "cut/mesh.h"
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+#else
 #include "external/glad.h"
+#endif
 
 struct Program {
     GLuint id = 0;
     std::unordered_map<const char*, GLint> loc;   // keyed by literal address: no hashing of strings per draw
     // Sources are concatenated: #version, defines, common.glsl, then the parts.
+    // build() only hands the sources over, so that a driver with a parallel compiler can work on all of them at once;
+    // the first use waits for the result. done() tells whether that wait is over (browsers; elsewhere always true).
     void build(const char* name, const std::string& defines, std::initializer_list<const char*> vs, std::initializer_list<const char*> fs);
-    void destroy() { if (id) glDeleteProgram(id); id = 0; loc.clear(); }
+    bool done() const;
+    void destroy() { if (id) glDeleteProgram(id); id = 0; pending = false; loc.clear(); }
     GLint operator[](const char* n);
-    void use() const { glUseProgram(id); }
+    void use() { if (pending) finish(); glUseProgram(id); }
+private:
+    void finish();
+    bool pending = false; GLuint sh[2]{}; std::string name;
 };
 
 struct Target {      // offscreen framebuffer

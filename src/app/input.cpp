@@ -2,11 +2,21 @@
 #include "rogue/items.h"
 #include "sim/world.h"
 #include "world/arena.h"
+#ifdef __EMSCRIPTEN__
+#include "web/web.h"
+#endif
 
 namespace {
 const Vector2 GUARD{.22f, .12f};                     // where the blade rests
 constexpr float BLADE = .0034f;                      // blade units per mouse count: a two centimetre flick is a full swing
 Vector3 lookOf(float yaw, float pitch) { return {sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch)}; }
+#ifdef __EMSCRIPTEN__
+Vector2 mouseDelta() { return web::mouseDelta(); }
+bool dodgeKey() { return IsKeyDown(KEY_C); }         // Ctrl together with W would close the tab
+#else
+Vector2 mouseDelta() { return GetMouseDelta(); }
+bool dodgeKey() { return IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_C); }
+#endif
 float ease(float dt, float rate) { return 1 - expf(-rate * dt); }
 float ramp(float x, float a, float b) { float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3 - 2 * t); }
 Vector2 stick(int pad, int ax, int ay) {             // round dead zone, gentle near the centre
@@ -26,13 +36,13 @@ Intent LocalPlayer::gather(const Settings& s, bool active, float dt) {
     auto b = [&](bool on, Button k) { if (on) in.buttons |= k; };
     const float inv = s.invertY ? -1.f : 1.f;
     if (active && gamepad < 0) {
-        Vector2 d = GetMouseDelta();
+        Vector2 d = mouseDelta();
         if (skip > 0) { skip--; d = {}; }
         d.y *= inv;
         in.move = {(float)IsKeyDown(KEY_D) - IsKeyDown(KEY_A), (float)IsKeyDown(KEY_W) - IsKeyDown(KEY_S)};
         b(IsMouseButtonDown(MOUSE_BUTTON_LEFT), B_ATTACK); b(IsMouseButtonDown(MOUSE_BUTTON_RIGHT), B_BLOCK);
         b(IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_SIDE) || IsKeyDown(KEY_F), B_THRUST);
-        b(IsKeyDown(KEY_SPACE), B_JUMP); b(IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_C), B_DODGE); b(IsKeyDown(KEY_LEFT_SHIFT), B_SPRINT);
+        b(IsKeyDown(KEY_SPACE), B_JUMP); b(dodgeKey(), B_DODGE); b(IsKeyDown(KEY_LEFT_SHIFT), B_SPRINT);
         b(IsKeyDown(KEY_E), B_INTERACT); b(IsKeyDown(KEY_Q), B_KICK); b(IsKeyDown(KEY_G), B_DROP);
         b(IsKeyDown(KEY_ONE), B_SLOT1); b(IsKeyDown(KEY_TWO), B_SLOT2); b(IsKeyDown(KEY_THREE), B_SLOT3);
         // The wheel stabs. One notch is one stab, so it is held for a moment.

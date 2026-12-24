@@ -78,7 +78,7 @@ void Renderer::Impl::init() {
     glViewport(0, 0, 1024, 1024);
     glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo); putFrame();
-    fullscreen();
+    pPaper.use(); fullscreen();
     glDeleteFramebuffers(1, &f);
     pPaper.destroy();
     glEnable(GL_BLEND); glEnable(GL_CULL_FACE);
@@ -92,12 +92,12 @@ void Renderer::Impl::buildPrograms() {
     if (q == builtQuality) return;
     builtQuality = q;
     std::string d = q == 0 ? "#define FAST\n" : "";
+    pFinal.build("final", d, {screen_vs_glsl}, {final_fs_glsl});        // first: the menu needs nothing else
     pStatic.build("static", d, {world_vs_glsl}, {world_fs_glsl});
     pDyn.build("dyn", d + "#define DYN\n", {world_vs_glsl}, {anatomy_glsl, world_fs_glsl});
     pShadow.build("shadow", d, {shadow_vs_glsl}, {shadow_fs_glsl});
     pAo.build("ao", d, {screen_vs_glsl}, {ao_fs_glsl});
     pCompose.build("compose", d, {screen_vs_glsl}, {compose_fs_glsl});
-    pFinal.build("final", d, {screen_vs_glsl}, {final_fs_glsl});
     pFloor.build("floor", d + "#define FLOOR\n", {splat_vs_glsl}, {splat_fs_glsl});
     pWall.build("wall", d, {splat_vs_glsl}, {splat_fs_glsl});
     pDrop.build("drop", d, {drop_vs_glsl}, {drop_fs_glsl});
@@ -115,16 +115,24 @@ void Renderer::Impl::loadShadow(int size) {
         shadowTex[k] = makeDepthTexture(size, size, true);
         glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo[k]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex[k], 0);
-        glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE);
+        const GLenum none = GL_NONE; glDrawBuffers(1, &none); glReadBuffer(GL_NONE);
     }
     shadowCentre = {1e9f, 0, 0};
 }
 
+bool Renderer::ready() {
+    auto& I = *im;
+    GLint fbo; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    I.buildPrograms();
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo); glUseProgram(0);
+    for (const Program* p : {&I.pStatic, &I.pDyn, &I.pShadow, &I.pAo, &I.pCompose, &I.pFinal, &I.pFloor, &I.pWall, &I.pDrop, &I.pTrail, &I.pSprite, &I.pDecay}) if (!p->done()) return false;
+    return true;
+}
 void Renderer::loadArena(uint16_t id, uint32_t seed) {
     auto& I = *im;
     GLint fbo; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
     rlDrawRenderBatchActive();
-    I.buildPrograms();          // here rather than in the first frame: compiling takes a moment
+    I.buildPrograms();
     glBindFramebuffer(GL_FRAMEBUFFER, fbo); glUseProgram(0);
     I.arena = buildArena(id, seed);
     I.pal = palette(I.arena->paper);
@@ -269,6 +277,7 @@ void Renderer::Impl::viewPass(const FrameInput& in, const ViewCam& v, GLuint out
     int w = std::max(16, (int)lroundf(ow * rs)), h = std::max(16, (int)lroundf(oh * rs));
     gbuf.make(w, h, {GL_RGBA8, GL_RGBA8}, true, false);
     comp.make(w, h, {GL_RGBA8}, false, true);
+    if (builtQuality > 0) ao.make((w + 1) / 2, (h + 1) / 2, {GL_RGBA8}, false, true);
     // overlays are depth tested against the scene, so the composite target borrows its depth
     glBindFramebuffer(GL_FRAMEBUFFER, comp.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
@@ -310,10 +319,11 @@ void Renderer::Impl::viewPass(const FrameInput& in, const ViewCam& v, GLuint out
     pStatic.use();
     drawMesh(arenaMesh);
     if (!wall.empty() && set.gore) {
-        glColorMaski(1, 0, 0, 0, 0); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE);
+        const GLenum colour[] = {GL_COLOR_ATTACHMENT0, GL_NONE}, both[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(2, colour); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE);
         pWall.use(); glBindVertexArray(wallSt.vao);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)wall.size());
-        glColorMaski(1, 1, 1, 1, 1);
+        glDrawBuffers(2, both);
     }
     glDisable(GL_CULL_FACE);
 
@@ -321,7 +331,6 @@ void Renderer::Impl::viewPass(const FrameInput& in, const ViewCam& v, GLuint out
     glDisable(GL_DEPTH_TEST);
     bindTex(3, GL_TEXTURE_2D, gbuf.tex[0]); bindTex(4, GL_TEXTURE_2D, gbuf.tex[1]); bindTex(5, GL_TEXTURE_2D, gbuf.depth);
     if (builtQuality > 0) {
-        ao.make((w + 1) / 2, (h + 1) / 2, {GL_RGBA8}, false, true);
         ao.bind(); pAo.use(); fullscreen();
         bindTex(6, GL_TEXTURE_2D, ao.tex[0]);
     }

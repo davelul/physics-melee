@@ -28,6 +28,11 @@ public:
     std::atomic<uint32_t> runSeed;
     // ---- audio thread ----
     void render(float* interleaved, int frames);
+    // Browser version: the game thread has a mixer that never renders. It hands everything over to the one in the
+    // audio worklet, once a frame.
+    template <class F> void drain(F f) { uint32_t t = tail.load(), h = head.load(); while (t != h) f(ring[t++ & 1023]); tail.store(t); }
+    float takeDuck() { return duckReq.exchange(0); }
+    uint32_t beats() const { return beat.load(); }
     Score score;
 private:
     struct Voice { const Sample* s = nullptr; double p = 0; float rate = 1, l = 0, r = 0, tl = 0, tr = 0, send = 0, a = 1, y1 = 0, y2 = 0; uint32_t key = 0, age = 0; int delay = 0; uint8_t id = 0, prio = 0; bool timeless = false, dying = false; } v[SLOTS];

@@ -339,21 +339,22 @@ Buf renderSfx(Sfx id, int v) {
 }
 
 int Bank::jobs() { static const int n = [] { int k = 0; for (auto& d : SFX) k += d.variants; return k; }(); return n; }
+bool Bank::render(int j) {
+    const int v = j / SFX_COUNT, id = j % SFX_COUNT;
+    if (v >= SFX[id].variants) return false;
+    Buf b = renderSfx((Sfx)id, v);
+    Sample& out = s[id][v];
+    out.d.resize(b.d.size() + 3); out.sr = b.sr; out.loop = id == S_CROWD_LOOP || id == S_FIRE_LOOP || id == S_ARROW_FLY;
+    Rand r(j + 1);
+    for (size_t i = 0; i < b.d.size(); i++) out.d[i] = (int16_t)std::lround(clampf(b.d[i] * 32767.f + (r.u() - r.u()) * .5f, -32767, 32767));
+    for (int k = 0; k < 3; k++) out.d[b.d.size() + k] = out.loop ? out.d[k] : (int16_t)0;      // guard samples for interpolation
+    out.ready.store(true, std::memory_order_release); done.fetch_add(1);
+    return true;
+}
 void Bank::work() {
     // Interface and combat first; long ambiences and stingers last.
     flushDenormals();
-    static constexpr int M = MAX_VAR;
-    for (int j; !cancel.load() && (j = next.fetch_add(1)) < SFX_COUNT * M;) {
-        int v = j / SFX_COUNT, id = j % SFX_COUNT;
-        if (v >= SFX[id].variants) continue;
-        Buf b = renderSfx((Sfx)id, v);
-        Sample& out = s[id][v];
-        out.d.resize(b.d.size() + 3); out.sr = b.sr; out.loop = id == S_CROWD_LOOP || id == S_FIRE_LOOP || id == S_ARROW_FLY;
-        Rand r(j + 1);
-        for (size_t i = 0; i < b.d.size(); i++) out.d[i] = (int16_t)std::lround(clampf(b.d[i] * 32767.f + (r.u() - r.u()) * .5f, -32767, 32767));
-        for (int k = 0; k < 3; k++) out.d[b.d.size() + k] = out.loop ? out.d[k] : (int16_t)0;      // guard samples for interpolation
-        out.ready.store(true, std::memory_order_release); done.fetch_add(1);
-    }
+    for (int j; !cancel.load() && (j = next.fetch_add(1)) < SFX_COUNT * MAX_VAR;) render(j);
 }
 const Sample* Bank::get(Sfx id, uint32_t rnd) const {
     int n = SFX[id].variants, o = (int)(rnd % (uint32_t)n);

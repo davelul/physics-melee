@@ -92,9 +92,15 @@ void Ui::Impl::woundMan(const Dc& d, V2 feet, float h) {
 void Ui::Impl::menu(Pane& p) {
     const Dc& d = p.dc; menuT += g.dt;
     d.paper();
+    if (!c->wait.empty()) {      // nothing to choose while a room or the plates are on their way
+        beginPane(p, key("wait")); title(d, {d.W / 2, d.H * .40f}, std::min(d.W - 200, 700.f)); std::string dots((size_t)(g.time * 2.5f) % 4, '.'); float tw = d.textW(F_BLACK, 34, c->wait);
+        d.text(F_BLACK, 34, {d.W / 2 - tw / 2, d.H * .72f}, c->wait + dots); d.fleuron({d.W / 2, d.H * .72f + 34}, 300);
+        if (button(p, "stop", {d.W / 2 - 100, d.H - 130, 200, 48}, "Avbryt") || p.nav.back) go(UiActions::TO_MENU);
+        endPane(p); d.border(d.W < 1000 ? 30.f : 38.f); return;
+    }
     switch (page) {
         case MAIN: mainPage(p); break;
-        case ONLINE: onlinePage(p); break;
+        case ONLINE: if (WEB) roomPage(p); else onlinePage(p); break;
         case SETTINGS: if (settingsSheet(p, {d.W / 2 - 430, 70, 860, d.H - 130})) page = MAIN; break;
         case HELP: if (helpSheet(p, {d.W / 2 - std::min(700.f, d.W / 2 - 60), 54, std::min(1400.f, d.W - 120), d.H - 108})) page = MAIN; break;
     }
@@ -109,10 +115,13 @@ void Ui::Impl::mainPage(Pane& p) {
     float y = 74 + tw * .27f + (wide ? 92 : 100), e = saturate((menuT - 1.1f) * 2.5f);
     Dc q = d; q.a *= e; q.text(F_ITALIC, 22, {menuX, y - 42}, "Et trykk i blekk og blod, for én til fire hender", INK);
     struct E { const char* id; const char* label; } es[] = {{"solo", "Spill alene"}, {"split", "Delt skjerm"}, {"host", "Lag nettspill"}, {"join", "Bli med i nettspill"}, {"set", "Innstillinger"}, {"help", "Slik spiller du"}, {"quit", "Avslutt"}};
-    float step = std::min(58.f, (d.H - 90 - y) / 7);
+    if (WEB) { es[2].label = "Lag et rom for venner"; es[3].label = "Bli med i et rom"; }
+    float step = std::min(58.f, (d.H - 90 - y) / (WEB ? 5 : 7)); int row = -1;
     for (int k = 0; k < 7; k++) {
-        float in = easeOut((menuT - 1.0f - k * .06f) * 3); Pane* pp = &p; pp->dc.a = in;
-        if (menuEntry(p, es[k].id, {menuX + (1 - in) * 60, y + 12 + k * step}, es[k].label, step * .74f)) switch (k) {
+        if (WEB && (k == 1 || k == 6)) continue;
+        row++;
+        float in = easeOut((menuT - 1.0f - row * .06f) * 3); Pane* pp = &p; pp->dc.a = in;
+        if (menuEntry(p, es[k].id, {menuX + (1 - in) * 60, y + 12 + row * step}, es[k].label, step * .74f)) switch (k) {
             case 0: go(UiActions::START_SOLO); break; case 1: go(UiActions::START_SPLIT); break; case 2: go(UiActions::HOST_NET); break;
             case 3: page = ONLINE; break; case 4: page = SETTINGS; break; case 5: page = HELP; break; case 6: go(UiActions::QUIT); break;
         }
@@ -121,6 +130,19 @@ void Ui::Impl::mainPage(Pane& p) {
     p.dc.a = 1;
     if (!c->error.empty()) { float w = std::min(620.f, d.W - 160); d.sheet({d.W / 2 - w / 2, d.H - 130, w, 66}, 7); d.motif(MO_SKULL, {d.W / 2 - w / 2 + 40, d.H - 98}, 38); d.para(F_TEXT, 20, {d.W / 2 - w / 2 + 72, d.H - 102}, w - 100, c->error, BLOOD_DK, AL_LEFT, 2); }
     endPane(p);
+}
+// Browser version: a name and a room code, that is all it takes.
+void Ui::Impl::roomPage(Pane& p) {
+    beginPane(p, key("online")); const Dc& d = p.dc; float w = 620, x = d.W / 2 - w / 2, e = easeOut(p.open * 2.6f), h = 470, y = std::max(60.f, d.H / 2 - h / 2) + (1 - e) * 40;
+    p.dc.a = e; d.sheet({x - 40, y, w + 80, h}, 2);
+    d.text(F_BLACK, 52, {d.W / 2, y + 82}, "Bli med i et rom", INK, AL_CENTER); d.fleuron({d.W / 2, y + 116}, 340);
+    if (field(p, "name", {x + 20, y + 176, 330, 52}, "Navnet ditt", s->name, 23, false)) out->settingsChanged = true;
+    if (field(p, "ip", {x + 380, y + 176, 220, 52}, "Romkoden", s->lastHost, 5, true)) { for (char& q : s->lastHost) q = (char)toupper((unsigned char)q); out->settingsChanged = true; }
+    bool can = s->lastHost.size() == 5;
+    if (button(p, "joingo", {x + 130, y + 270, 360, 60}, "Bli med", can, true) || (textField && p.nav.ok && can)) { textField = 0; go(UiActions::JOIN_NET); }
+    d.para(F_ITALIC, 20, {x + 20, y + 372}, w - 230, "Koden står i forrommet hos den som lagde rommet.", INK, AL_LEFT, 2);
+    if (button(p, "back", {x + w - 180, y + h - 84, 180, 48}, "Tilbake") || p.nav.back) { page = MAIN; sound(1); }
+    p.dc.a = 1; endPane(p);
 }
 void Ui::Impl::onlinePage(Pane& p) {
     beginPane(p, key("online")); const Dc& d = p.dc; float w = 760, x = d.W / 2 - w / 2, e = easeOut(p.open * 2.6f), y = 90 + (1 - e) * 40;
@@ -181,7 +203,7 @@ bool Ui::Impl::helpSheet(Pane& p, Rectangle r) {
     });
     y += ph + 172; d.line({x, y - 22}, {x + W, y - 22}, 1.6f, alpha(INK, .6f));
     struct K { const char* key; char pad; const char* text; const char* pt; };
-    static const K ks[] = {{"WASD", 0, "Gå", "Venstre stikke"}, {"V. mus", 0, "Kraftgrep, spenn buen", "RB"}, {"H. mus", 0, "Dekk deg med våpen eller skjold", "LT"}, {"Hjul / F", 0, "Stikk rett fram", "RT"}, {"Mellomrom", 0, "Hopp", "A"}, {"Ctrl", 0, "Kast deg unna", "B"},
+    static const K ks[] = {{"WASD", 0, "Gå", "Venstre stikke"}, {"V. mus", 0, "Kraftgrep, spenn buen", "RT"}, {"H. mus", 0, "Dekk deg med våpen eller skjold", "LT"}, {"Hjul / F", 0, "Stikk rett fram", "RB"}, {"Mellomrom", 0, "Hopp", "A"}, {WEB ? "C" : "Ctrl", 0, "Kast deg unna", "B"},
         {"Shift", 0, "Spring", "L3"}, {"Q", 0, "Spark", "Y"}, {"E", 0, "Ta opp, hjelp en venn", "X"}, {"G", 0, "Slipp våpenet", "–"}, {"1 2 3", 0, "Bytt våpen", "Styrekors"}, {"Esc", 0, "Pause", "Start"}};
     int cols = W > 1000 ? 3 : 2, rows = (12 + cols - 1) / cols; float rh = std::min(40.f, (r.y + r.height - 78 - y) / rows), kw = W / cols;
     for (int k = 0; k < 12; k++) {
@@ -199,6 +221,7 @@ void Ui::Impl::pauseSheet(Pane& p) {
     beginPane(p, key("pause")); float e = easeBack(p.open * 4), w = 520, h = 560; Rectangle r{d.W / 2 - w / 2, d.H / 2 - h / 2 + (1 - e) * 60, w, h}; p.dc.a = saturate(p.open * 6);
     d.sheet(r, 5); d.motif(MO_SKULL, {r.x + w / 2, r.y + 66}, 74); d.text(F_BLACK, 50, {r.x + w / 2, r.y + 154}, "Hvilepust", INK, AL_CENTER);
     d.text(F_ITALIC, 20, {r.x + w / 2, r.y + 184}, c->ping >= 0 || !c->netInfo.empty() ? "De andre slåss videre uten deg" : "Selv ravnene venter", INK, AL_CENTER); d.fleuron({r.x + w / 2, r.y + 210}, 260);
+    if (!c->room.empty()) { d.text(F_BOLD, 26, {r.x + w / 2, r.y + h + 40}, "Rom " + c->room, PAPER, AL_CENTER); if (button(p, "cpy", {r.x + w / 2 - 110, r.y + h + 56, 220, 44}, "Kopier lenke")) out->copyLink = true; }
     struct E { const char* id; const char* l; } es[] = {{"res", "Fortsett"}, {"set", "Innstillinger"}, {"hlp", "Slik spiller du"}, {"rst", "Begynn på nytt"}, {"men", "Til hovedmenyen"}};
     bool host = c->ping < 0;
     for (int k = 0; k < 5; k++) if (menuEntry(p, es[k].id, {r.x + 130, r.y + 276 + k * 56}, es[k].l, 38, k != 3 || host)) switch (k) {

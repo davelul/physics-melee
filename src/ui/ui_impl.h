@@ -87,7 +87,7 @@ struct Ui::Impl {
     void drawInk();
     // screens
     void menu(Pane& p);
-    void mainPage(Pane& p); void onlinePage(Pane& p);
+    void mainPage(Pane& p); void onlinePage(Pane& p); void roomPage(Pane& p);
     bool settingsSheet(Pane& p, Rectangle r);     // true when closed
     bool helpSheet(Pane& p, Rectangle r);
     void woundMan(const Dc& d, V2 feet, float h);

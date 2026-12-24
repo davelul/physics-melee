@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RØDSNITT</title>
+<meta name="description" content="Sverdkamp i blekk og blod, for én til fire spillere i nettleseren.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23181210'/%3E%3Cpath d='M4 24 27 7l1 3L6 27z' fill='%23b3060a'/%3E%3C/svg%3E">
+<style>
+  :root { --blekk: #181210; --papir: #ecdfc4; --blod: #9c0a0c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--papir); color: var(--blekk); font: 19px/1.5 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+  canvas { position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; display: block; outline: none; }
+  [hidden] { display: none !important; }
+  #forside { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; background: var(--papir); }
+  #forside::before { content: ""; position: fixed; inset: 14px; border: 3px solid var(--blekk); outline: 1px solid var(--blekk); outline-offset: -9px; pointer-events: none; }
+  main { width: min(34rem, 100%); text-align: center; position: relative; }
+  h1 { position: relative; margin: 0 0 .35em; padding: .12em .2em .16em; background: var(--blekk); color: var(--papir); font-weight: 900; font-size: clamp(2.6rem, 11vw, 5rem); line-height: 1.05; letter-spacing: .02em; }
+  h1::after { content: ""; position: absolute; left: -2%; right: -2%; top: 46%; height: 5px; background: var(--blod); transform: rotate(5deg); }
+  p { margin: .6em auto; max-width: 30rem; }
+  label { display: block; margin-top: 1.2em; font-style: italic; }
+  input { width: 16rem; max-width: 100%; padding: .4em .6em; font: inherit; color: inherit; text-align: center; background: #f7eeda; border: 2px solid var(--blekk); border-radius: 0; }
+  button { margin-top: 1.2em; padding: .5em 1.8em; font: inherit; font-weight: 700; font-size: 1.25rem; color: var(--papir); background: var(--blekk); border: 2px solid var(--blekk); cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--blod); border-color: var(--blod); }
+  button:disabled { color: var(--blekk); background: linear-gradient(#d3bd97, #d3bd97) 0 / var(--del, 0%) 100% no-repeat; cursor: default; }
+  :focus-visible { outline: 3px solid var(--blod); outline-offset: 3px; }
+  a { color: inherit; }
+  .liten { font-size: .9rem; font-style: italic; }
+  #kode { font-weight: 900; font-size: 1.5em; letter-spacing: .12em; color: var(--blod); }
+  #grip, #lapp { position: fixed; left: 50%; transform: translateX(-50%); padding: .5em 1.2em; background: var(--blekk); color: var(--papir); pointer-events: none; text-align: center; max-width: 90vw; }
+  #grip { bottom: 24%; } #lapp { top: 12%; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="grip" hidden>Klikk for å gripe sverdet</div>
+<div id="lapp" role="status" hidden></div>
+<div id="forside">
+  <main>
+    <h1>RØDSNITT</h1>
+    <p id="ingress">Sverdkamp i blekk og blod. Du svinger klingen med musa, og kuttet går der eggen går.</p>
+    <p id="invitert" hidden>Du er invitert til rom <span id="kode"></span></p>
+    <form id="skjema">
+      <label for="navn" id="navnlapp" hidden>Hva heter du?</label>
+      <input id="navn" maxlength="20" autocomplete="nickname" spellcheck="false" hidden>
+      <div><button id="start" disabled>Henter spillet</button></div>
+    </form>
+    <p class="liten" id="merknad">Du trenger mus og tastatur. Spillet er grovt, med blod og avhogde lemmer.</p>
+    <p class="liten"><a href="lisenser.txt">Lisenser</a></p>
+  </main>
+</div>
+<script>
+(() => {
+  const version = '?v=@RS_VERSION@';        // new files get new names in the browser's cache
+  const $ = (id) => document.getElementById(id), start = $('start'), local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const room = (/^#rom=([a-z0-9]{5})$/i.exec(location.hash) || [])[1];
+  const stop = (text) => { $('merknad').textContent = text; $('merknad').className = ''; $('skjema').hidden = true; };
+  if (room) {
+    $('kode').textContent = room.toUpperCase(); $('invitert').hidden = $('navn').hidden = $('navnlapp').hidden = false; $('ingress').hidden = true;
+    try { const m = /^name=(.*)$/m.exec(localStorage.getItem('roedsnitt:roedsnitt.ini') || ''); if (m) $('navn').value = m[1]; } catch (e) { }
+  }
+  addEventListener('hashchange', () => { if (/^#rom=/i.test(location.hash)) location.reload(); });     // a second invitation in the same tab
+
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return stop('Nettleseren din mangler WebGL 2, som spillet tegner med. Prøv en oppdatert Chrome, Edge eller Firefox, og sjekk at maskinvareakselerasjon er slått på.');
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  if (!('requestPointerLock' in Element.prototype) || !matchMedia('(any-pointer: fine)').matches)
+    $('merknad').textContent = 'Spillet styres med mus og tastatur, så åpne denne siden på en datamaskin.';
+
+  async function wasm(imports, done) {
+    const r = await fetch('roedsnitt.wasm' + version);
+    if (!r.ok) throw new Error('roedsnitt.wasm: ' + r.status);
+    const total = +r.headers.get('Content-Length') || 0, zipped = r.headers.get('Content-Encoding'); let got = 0;
+    const counted = r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) start.style.setProperty('--del', Math.min(100, 100 * got / (zipped ? total * 3 : total)) + '%'); to.enqueue(c); } }));
+    const { instance, module } = await WebAssembly.instantiateStreaming(new Response(counted, { headers: { 'Content-Type': 'application/wasm' } }), imports);
+    done(instance, module);
+  }
+  const failed = (e) => { console.error(e); stop('Klarte ikke å hente spillet. Last siden på nytt, eller prøv en nyere nettleser.'); };
+  const js = document.createElement('script');
+  js.src = 'roedsnitt.js' + version;
+  js.onerror = failed;
+  js.onload = () => {
+    window.roedsnitt({ canvas: $('canvas'), version, instantiateWasm: (i, d) => { wasm(i, d).catch(failed); return {}; } }).then((game) => {
+      window.spill = game;
+      start.disabled = false; start.textContent = room ? 'Bli med' : 'Start'; if (!room) start.focus();
+      const go = (e) => {
+        if (e) e.preventDefault();
+        const side = game.RSSide, args = local ? new URLSearchParams(location.search).getAll('arg') : [];
+        if (room) { side.start[0] = room.toUpperCase(); side.start[1] = $('navn').value.trim(); history.replaceState(null, '', location.pathname + location.search); }
+        try { side.audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (x) { }
+        $('forside').hidden = true; $('canvas').focus();
+        try { game.callMain(args); } catch (x) { $('forside').hidden = false; failed(x); }
+      };
+      $('skjema').addEventListener('submit', go);
+    }, failed);
+  };
+  document.head.append(js);
+})();
+</script>
+</body>
+</html>

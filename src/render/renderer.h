@@ -35,6 +35,7 @@ const Palette& palette(int paper);
 class Renderer {
 public:
     Renderer(); ~Renderer();
+    bool ready();                                 // shaders are compiled; asking starts the work if needed (only browsers make us wait)
     void loadArena(uint16_t id, uint32_t seed);   // call when st.run.arena/seed changes
     void clearDecals();
     void draw(const FrameInput& in, const std::vector<ViewCam>& views);  // renders the 3D views to the current framebuffer

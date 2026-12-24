@@ -5,6 +5,8 @@ Det eneste som har farge, er blodet og det folk har inni seg.
 
 ![Halshogging i Gropa](docs/bilder/kamp.jpg)
 
+**[Spill i nettleseren](https://davelul.github.io/physics-melee/)** (Chrome, Edge eller Firefox på en datamaskin med mus).
+
 ## Slik spiller du
 
 **Musa er klingen.** Beveg den, så følger våpenet etter. Farten, vekten og eggen avgjør hva som skjer der bladet treffer.
@@ -16,7 +18,7 @@ Det eneste som har farge, er blodet og det folk har inni seg.
 | Høyre museknapp | Blokker | LT |
 | Hjul, midtknapp eller F | Stikk | RB |
 | WASD, Shift, Mellomrom | Gå, spring, hopp | Venstre stikke, L3, A |
-| Ctrl eller C | Unna! | B |
+| Ctrl eller C (bare C i nettleseren) | Unna! | B |
 | Q | Spark | Y |
 | E | Ta opp våpen, hjelp en venn på beina | X |
 | 1 2 3 | Bytt våpen | Styrekors |
@@ -25,8 +27,10 @@ Det eneste som har farge, er blodet og det folk har inni seg.
 
 ### Sammen
 
-* **Delt skjerm:** spiller 1 har mus og tastatur, spiller 2 har håndkontroll.
-* **På nett:** den ene velger «Lag nettspill», de andre «Bli med i nettspill». Spill på samme nettverk dukker opp i lista
+* **I nettleseren:** velg «Lag et rom for venner», trykk «Kopier lenke» i forrommet og send lenken. Vennene klikker på
+  den og er med. De kan også skrive inn romkoden for hånd.
+* **Delt skjerm (Windows-versjonen):** spiller 1 har mus og tastatur, spiller 2 har håndkontroll.
+* **På nett (Windows-versjonen):** den ene velger «Lag nettspill», de andre «Bli med i nettspill». Spill på samme nettverk dukker opp i lista
   av seg selv. Over internett skriver vennene inn adressen som vises i lobbyen. Spillet prøver å åpne UDP-port 27777 i
   ruteren selv (UPnP) mens du er vert, og lukker den igjen etterpå. Virker ikke det, må porten åpnes for hånd.
 
@@ -50,4 +54,13 @@ cmake --build build --config Release --target roedsnitt
 ```
 
 Fra Linux til Windows: legg til `-DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake`. Tester: bygg alt og kjør `ctest --test-dir build`.
+
+Nettleserversjonen trenger [Emscripten](https://emscripten.org) 7:
+
+```
+emcmake cmake -S . -B build-web -G Ninja
+cmake --build build-web --target rs_page
+python3 -m http.server -d build-web/web
+```
+
 Oppbygningen er forklart i [docs/ARKITEKTUR.md](docs/ARKITEKTUR.md).

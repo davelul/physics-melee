@@ -62,7 +62,11 @@ SimWorld::Impl::Impl(SimWorld& w) : w(w) {
     static std::once_flag once;
     std::call_once(once, [] { RegisterDefaultAllocator(); Factory::sInstance = new Factory(); RegisterTypes(); });
     temp = std::make_unique<TempAllocatorImplWithMallocFallback>(16 * 1024 * 1024);
+#ifdef __EMSCRIPTEN__      // one thread
+    jobs = std::make_unique<JobSystemSingleThreaded>(cMaxPhysicsJobs);
+#else
     jobs = std::make_unique<JobSystemThreadPool>(cMaxPhysicsJobs, cMaxPhysicsBarriers, 2);
+#endif
     phys = std::make_unique<PhysicsSystem>();
     phys->Init(4096, 0, 8192, 4096, bpLayers, objVsBp, objPair);
     phys->SetGravity(Vec3(0, -11, 0));

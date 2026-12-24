@@ -1,40 +1,57 @@
 #include "render/gl.h"
 #include <cstring>
 #include "shaders.gen.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5_webgl.h>
+static const char* const VERSION = "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DShadow;\n";
+#else
+static const char* const VERSION = "#version 330\n";
+#endif
 
-static GLuint compile(GLenum type, const char* name, const std::string& src) {
+static GLuint compile(GLenum type, const std::string& src) {
     GLuint s = glCreateShader(type);
     const char* p = src.c_str();
     glShaderSource(s, 1, &p, nullptr);
     glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[4096]{};
-        glGetShaderInfoLog(s, sizeof log, nullptr, log);
-        TraceLog(LOG_WARNING, "SHADER %s (%s): %s", name, type == GL_VERTEX_SHADER ? "vs" : "fs", log);
-    }
     return s;
 }
-void Program::build(const char* name, const std::string& defines, std::initializer_list<const char*> vs, std::initializer_list<const char*> fs) {
+void Program::build(const char* n, const std::string& defines, std::initializer_list<const char*> vs, std::initializer_list<const char*> fs) {
     destroy();
-    std::string head = "#version 330\n" + defines + rs_shaders::common_glsl;
+    std::string head = VERSION + defines + rs_shaders::common_glsl;
     auto join = [&](std::initializer_list<const char*> l) { std::string s = head; for (auto* p : l) { s += p; s += "\n"; } return s; };
-    GLuint v = compile(GL_VERTEX_SHADER, name, join(vs)), f = compile(GL_FRAGMENT_SHADER, name, join(fs));
+    name = n; sh[0] = compile(GL_VERTEX_SHADER, join(vs)); sh[1] = compile(GL_FRAGMENT_SHADER, join(fs));
     id = glCreateProgram();
-    glAttachShader(id, v); glAttachShader(id, f);
+    glAttachShader(id, sh[0]); glAttachShader(id, sh[1]);
     glLinkProgram(id);
+    pending = true;
+}
+bool Program::done() const {
+#ifdef __EMSCRIPTEN__
+    static const bool can = emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "KHR_parallel_shader_compile");
+    GLint ok = 1;
+    if (pending && can) glGetProgramiv(id, 0x91B1 /* COMPLETION_STATUS_KHR */, &ok);
+    return ok;
+#else
+    return true;
+#endif
+}
+void Program::finish() {
+    pending = false;
+    char log[4096]{};
     GLint ok = 0;
     glGetProgramiv(id, GL_LINK_STATUS, &ok);
     if (!ok) {
-        char log[4096]{};
+        for (int k = 0; k < 2; k++) {
+            glGetShaderiv(sh[k], GL_COMPILE_STATUS, &ok);
+            if (!ok) { glGetShaderInfoLog(sh[k], sizeof log, nullptr, log); TraceLog(LOG_WARNING, "SHADER %s (%s): %s", name.c_str(), k ? "fs" : "vs", log); }
+        }
         glGetProgramInfoLog(id, sizeof log, nullptr, log);
-        TraceLog(LOG_WARNING, "SHADER %s link: %s", name, log);
+        TraceLog(LOG_WARNING, "SHADER %s link: %s", name.c_str(), log);
     }
-    glDeleteShader(v); glDeleteShader(f);
+    for (auto& s : sh) glDeleteShader(s), s = 0;
     GLuint b = glGetUniformBlockIndex(id, "Frame");
     if (b != GL_INVALID_INDEX) glUniformBlockBinding(id, b, 0);
-    use();
+    glUseProgram(id);
     // fixed texture units for the whole renderer
     const std::pair<const char*, int> units[] = {{"uNoise", 0}, {"uShadow", 1}, {"uBloodMap", 2}, {"uCol", 3}, {"uNid", 4}, {"uDepth", 5}, {"uAo", 6}, {"uSrc", 3}, {"uPaperTex", 7}};
     for (auto& [n, u] : units) { GLint l = glGetUniformLocation(id, n); if (l >= 0) glUniform1i(l, u); }

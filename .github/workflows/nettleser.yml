@@ -1,0 +1,46 @@
+name: Nettleser
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nettleser-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  EMSDK_VERSION: 7.0.5
+jobs:
+  bygg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Hent Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk ~/emsdk
+          ~/emsdk/emsdk install $EMSDK_VERSION
+          ~/emsdk/emsdk activate $EMSDK_VERSION
+      - name: Bygg
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          emcmake cmake -S . -B build-web -G Ninja
+          cmake --build build-web
+      - name: Test simuleringen i WebAssembly
+        run: source ~/emsdk/emsdk_env.sh && ctest --test-dir build-web --output-on-failure -j2
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build-web/web
+  legg-ut:
+    needs: bygg
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.ut.outputs.page_url }}
+    steps:
+      - id: ut
+        uses: actions/deploy-pages@v4

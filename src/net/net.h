@@ -18,6 +18,9 @@ public:
     void send();                 // call after ticks: snapshot (~30 Hz) + reliable events since last call
     std::string describe() const; // local IPs and player count for the lobby UI
     int clients() const;         // remote players that have joined
+#ifdef __EMSCRIPTEN__
+    std::string room() const;    // room code, empty until friends can use it
+#endif
     static bool useUpnp;         // default true; tests turn it off
     struct Impl; std::unique_ptr<Impl> im;
 };

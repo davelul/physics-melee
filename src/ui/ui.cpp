@@ -5,6 +5,7 @@ Ui::Ui() : im(new Impl) {}
 Ui::~Ui() = default;
 bool Ui::wantsMouse() const { return im->mouseUi; }
 bool Ui::paused() const { return im->pause; }
+void Ui::openPause() { if (!im->pause) { im->pause = true; im->full.screen = 0; } }
 
 void Ui::update(const UiContext& c, Settings& s, UiActions& out) {
     Impl& u = *im; u.c = &c; u.s = &s; u.out = &out;

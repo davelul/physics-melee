@@ -98,7 +98,11 @@ static float scene(Mixer& mx, Soundscape& sc, GameState& st, const std::vector<V
 
 static void events(Mixer& mx) {
     double t = cpuMs();
+#ifdef __EMSCRIPTEN__
+    mx.bank.work();
+#else
     { std::thread a([&] { mx.bank.work(); }), b([&] { mx.bank.work(); }), c([&] { mx.bank.work(); }); a.join(); b.join(); c.join(); }
+#endif
     double cost = cpuMs() - t; CHECK(mx.bank.complete(), "bank"); size_t bytes = 0; for (auto& a : mx.bank.s) for (auto& x : a) bytes += x.d.size() * 2; printf("bank: %d sounds, %.0f ms of CPU, %.1f MB\n", Bank::jobs(), cost, bytes / 1e6);
     CHECK(cost < 4000, "start-up %.0f ms", cost);
     score(mx.bank);

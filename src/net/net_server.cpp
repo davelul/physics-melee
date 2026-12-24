@@ -5,7 +5,9 @@
 #include "net/net_proto.h"
 #include "net/net_socket.h"
 #include "net/net_state.h"
+#ifndef __EMSCRIPTEN__
 #include "net/net_upnp.h"
+#endif
 #include "rogue/items.h"
 #include "sim/host.h"
 
@@ -30,7 +32,9 @@ struct NetServer::Impl {
     };
     Host& host;
     std::unique_ptr<NetTransport> net;
+#ifndef __EMSCRIPTEN__
     std::unique_ptr<UpnpMapping> upnp;
+#endif
     std::array<Peer, PEERS> peers;
     StateSource src;
     uint16_t port;
@@ -39,9 +43,11 @@ struct NetServer::Impl {
     std::vector<uint8_t> buf; std::vector<std::vector<uint8_t>> packets;
 
     Impl(Host& h, uint16_t p) : host(h), port(p) {
+#ifndef __EMSCRIPTEN__
         uint32_t anywhere; parseIp("8.8.8.8", anywhere);
         lan = localIpTowards(anywhere);
         if (!lan) { parseIp("192.168.1.1", anywhere); lan = localIpTowards(anywhere); }
+#endif
     }
     int players() const { int n = 0; for (auto& s : host.sim.st.run.players) n += s.connected; return n; }
 
@@ -159,13 +165,19 @@ std::unique_ptr<NetServer> NetServer::open(Host& host, uint16_t port, std::strin
     auto s = std::make_unique<NetServer>();
     s->im = std::make_unique<Impl>(host, port);
     auto& im = *s->im;
+#ifdef __EMSCRIPTEN__
+    im.net = NetTransport::listen(port, PEERS, 4096);
+#else
     im.net = netInit() ? NetTransport::listen(port, PEERS, 4096) : nullptr;
+#endif
     if (!im.net) {
         if (error) *error = "Klarte ikke å åpne port " + std::to_string(port) + ". Kjører det allerede et spill på denne maskinen?";
         return nullptr;
     }
     im.net->onRaw = [&im](const uint8_t* d, size_t n, std::vector<uint8_t>& r) { return im.lanQuestion(d, n, r); };
+#ifndef __EMSCRIPTEN__
     if (useUpnp) im.upnp = std::make_unique<UpnpMapping>(port);
+#endif
     return s;
 }
 NetServer::~NetServer() {
@@ -214,6 +226,13 @@ void NetServer::send() {
     im->net->flush();
 }
 int NetServer::clients() const { int n = 0; for (auto& p : im->peers) n += p.joined; return n; }
+#ifdef __EMSCRIPTEN__
+std::string NetServer::room() const { return im->net->roomOpen() ? im->net->room() : ""; }
+std::string NetServer::describe() const {
+    std::string p = im->net->problem(), s = im->net->roomOpen() ? "Romkode: " + im->net->room() : p.empty() ? "Åpner rommet ..." : p + " Prøver på nytt.";
+    return s + " · spillere " + std::to_string(im->players()) + "/" + std::to_string(MAX_PLAYERS);
+}
+#else
 std::string NetServer::describe() const {
     std::string port = ":" + std::to_string(im->port), s;
     s = im->lan ? "LAN: " + NetAddr{im->lan, im->port}.text() : "Ingen nettverksforbindelse – port " + std::to_string(im->port);
@@ -223,3 +242,4 @@ std::string NetServer::describe() const {
     }
     return s + " · spillere " + std::to_string(im->players()) + "/" + std::to_string(MAX_PLAYERS);
 }
+#endif

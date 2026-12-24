@@ -148,10 +148,11 @@ bool Ui::Impl::field(Pane& p, const char* id, Rectangle r, const std::string& la
         bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER);
         if (ctrl && IsKeyPressed(KEY_A)) fieldAll = true;
         auto wipe = [&] { if (fieldAll) { v.clear(); fieldAll = false; ch = true; } };        // a marked text gives way to what is typed
-        for (int c; (c = GetCharPressed());) if (!ctrl) { wipe(); put((char32_t)c); }
+        for (int q; (q = GetCharPressed());) if (!ctrl) { wipe(); put((char32_t)q); }
         if (fieldAll && IsKeyPressed(KEY_BACKSPACE)) wipe();
         else if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) { auto u = utf8(v); if (!u.empty()) { u.pop_back(); v.clear(); for (char32_t c : u) v += utf8enc(c); ch = true; } }
-        if (ctrl && IsKeyPressed(KEY_V)) if (const char* t = GetClipboardText()) { wipe(); if (address) v.clear(); for (char32_t c : utf8(t)) put(c); ch = true; }
+        if (!c->paste.empty()) { wipe(); for (char32_t q : utf8(c->paste)) put(q); }
+        if (!WEB && ctrl && IsKeyPressed(KEY_V)) if (const char* t = GetClipboardText()) { wipe(); if (address) v.clear(); for (char32_t c : utf8(t)) put(c); ch = true; }
     }
     float sz = 25; std::string sh = v; while (d.textW(F_TEXT, sz, sh) > r.width - 44) sh = utf8enc(0x2026) + sh.substr(4);
     float w = d.textW(F_TEXT, sz, sh); if (on && fieldAll) d.rect({r.x + 15, r.y + 10, w + 6, r.height - 20}, alpha(GILT, .45f)); d.text(F_TEXT, sz, {r.x + 18, r.y + r.height / 2 + 9}, sh);
@@ -162,19 +163,20 @@ void Ui::Impl::prompt(const Pane& p, V2 at, const std::string& k, char b, const 
     if (p.pad) { p.dc.padBtn({at.x + 13, at.y}, 26, b); p.dc.text(F_TEXT, 19, {at.x + 34, at.y + 6}, t); }
     else { float w; p.dc.keycap(at, 26, k, AL_LEFT, &w); p.dc.text(F_TEXT, 19, {at.x + w + 9, at.y + 6}, t); }
 }
-// Ink runs over the sheet, the scene changes underneath, the ink dries away again.
-void Ui::Impl::drawInk() {
-    static Shader sh{}; static int lt = -1, la = -1;
-    if (!sh.id) {
-        sh = LoadShaderFromMemory(nullptr, R"(#version 330
-in vec2 fragTexCoord; in vec4 fragColor; out vec4 col; uniform float t; uniform float asp;
+static const char* const INK_FS = R"(in vec2 fragTexCoord; in vec4 fragColor; out vec4 col; uniform float t; uniform float asp;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void main(){vec2 p=vec2(fragTexCoord.x*asp,fragTexCoord.y);
  float v=n(p*3.)*.5+n(p*7.+5.)*.26+n(p*17.)*.15+n(p*41.)*.09;
  float d=length(p-vec2(asp*.5,.5))*.35; float e=t*1.5-.2-d-v;
  float a=smoothstep(-.012,.012,e); float rim=smoothstep(.0,.05,e);
- col=vec4(mix(vec3(.20,.15,.11),vec3(.094,.07,.06),rim),a);})");
+ col=vec4(mix(vec3(.20,.15,.11),vec3(.094,.07,.06),rim),a);})";
+// Ink runs over the sheet, the scene changes underneath, the ink dries away again.
+void Ui::Impl::drawInk() {
+    static Shader sh{}; static int lt = -1, la = -1;
+    if (!sh.id) {
+        const std::string fs = std::string(WEB ? "#version 300 es\nprecision highp float;\n" : "#version 330\n") + INK_FS;
+        sh = LoadShaderFromMemory(nullptr, fs.c_str());
         lt = GetShaderLocation(sh, "t"); la = GetShaderLocation(sh, "asp");
     }
     float t = ink < 0 ? 1 + ink : ink; if (t <= 0) return;

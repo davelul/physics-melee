@@ -203,7 +203,10 @@ void Ui::Impl::lobby(Pane& p, int view) {
     Rectangle F{x0, d.H - 158, x1 - x0, 136}; d.sheet(F, 45); readyRow(d, {F.x + F.width / 2, F.y + 38}, F.width - 60);
     float by = F.y + 68, bw = wide ? 280.f : 210.f; if (button(p, "prac", {F.x + 20, by, bw, 52}, "Øv på dukkene", true, false, p.pad ? "Y" : "")) h.practise = true; if (p.nav.y && p.pad) h.practise = true;
     if (button(p, "ready", {F.x + F.width - bw - 20, by, bw, 52}, me.ready ? "Angre" : "Sett blodmerket", true, !me.ready)) { meta(slot, MC_READY, me.ready ? 2 : 1); sound(4); }
-    if (!c->netInfo.empty() && view == 0) { float ix2 = F.x + bw + 40, iw = F.width - 2 * bw - 80; auto ls = wrap(F_TEXT, (float)d.fpx(18), c->netInfo, iw * d.S); float yy = by + 32 - (std::min<size_t>(ls.size(), 3) - 1) * 11; for (size_t q = 0; q < ls.size() && q < 3; q++) d.text(F_TEXT, 18, {ix2 + iw / 2, yy + q * 22}, ls[q], INK, AL_CENTER); }
+    if (!c->room.empty() && view == 0) {      // browser: the code to pass on, and a button that copies the link
+        float ix2 = F.x + bw + 40, iw = F.width - 2 * bw - 80, cw = std::min(iw * .48f, 220.f); d.text(F_ITALIC, 18, {ix2 + iw / 2 - 12, by + 10}, "Romkode", INK, AL_RIGHT); d.fit(F_BOLD, 38, {ix2 + iw / 2 - 12, by + 46}, iw / 2 - 12, c->room, BLOOD_DK, AL_RIGHT);
+        if (button(p, "cpy", {ix2 + iw / 2 + 12, by, cw, 52}, "Kopier lenke")) out->copyLink = true;
+    } else if (!c->netInfo.empty() && view == 0) { float ix2 = F.x + bw + 40, iw = F.width - 2 * bw - 80; auto ls = wrap(F_TEXT, (float)d.fpx(18), c->netInfo, iw * d.S); float yy = by + 32 - (std::min<size_t>(ls.size(), 3) - 1) * 11; for (size_t q = 0; q < ls.size() && q < 3; q++) d.text(F_TEXT, 18, {ix2 + iw / 2, yy + q * 22}, ls[q], INK, AL_CENTER); }
     p.dc.a = 1; endPane(p);
 }
 void Ui::Impl::endScreen(Pane& p, int view) {

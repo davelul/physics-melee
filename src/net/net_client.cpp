@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <deque>
+#ifndef __EMSCRIPTEN__
 #include <future>
 #include <thread>
+#endif
 #include "net/net.h"
 #include "net/net_proto.h"
 #include "net/net_socket.h"
@@ -13,7 +15,9 @@ struct NetClient::Impl {
     Status status = CONNECTING;
     std::string error, name, where;
     NetAddr to;
+#ifndef __EMSCRIPTEN__
     std::future<uint32_t> lookup;       // 0 = not found
+#endif
     int slot = 0;
     double begun = netNow(), lastSend = 0, lastIntent = 0;
     Intent intent; uint16_t pressed = 0;
@@ -26,9 +30,16 @@ struct NetClient::Impl {
         status = status == CONNECTED ? LOST : FAILED;
         error = why;
     }
+#ifdef __EMSCRIPTEN__
+    static constexpr double PATIENCE = 35;      // the broker, then finding a way through two routers
+    std::string noContact() const { std::string p = net->problem(); return p.empty() ? "Fikk ikke kontakt med rom " + where + ". Prøv igjen." : p; }
+#else
+    static constexpr double PATIENCE = 8;
+    std::string noContact() const { return "Fikk ikke kontakt med " + where + ". Er spillet åpnet der, og slipper brannmur og ruter det gjennom?"; }
     void dial() {
         if (!net->connect(to, NET_MAGIC)) fail("Klarte ikke å starte tilkoblingen.");
     }
+#endif
     void on(NetTransport::Event& e) {
         if (status == FAILED || status == LOST) return;
         if (e.kind == NetTransport::Event::CONNECT) {
@@ -39,7 +50,7 @@ struct NetClient::Impl {
         } else if (e.kind == NetTransport::Event::DISCONNECT) {
             if (e.data > NR_NONE && e.data < NR_COUNT) fail(netRejectText((uint8_t)e.data));
             else if (status == CONNECTED) fail("Mistet forbindelsen til verten.");
-            else fail("Fikk ikke kontakt med " + where + ". Er spillet åpnet der, og slipper brannmur og ruter det gjennom?");
+            else fail(noContact());
         } else if (!e.bytes.empty()) {
             const uint8_t* d = e.bytes.data() + 1; size_t n = e.bytes.size() - 1;
             bool ok = true;
@@ -68,6 +79,19 @@ struct NetClient::Impl {
     }
 };
 
+#ifdef __EMSCRIPTEN__
+std::unique_ptr<NetClient> NetClient::connect(const std::string& room, uint16_t, const std::string& name, std::string* error) {
+    std::string code;
+    for (char ch : room) { if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32); if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) code += ch; }
+    if (code.size() != 5) { if (error) *error = "En romkode har fem tegn. Den står i forrommet hos den som lagde rommet."; return nullptr; }
+    auto c = std::make_unique<NetClient>();
+    c->im = std::make_unique<Impl>();
+    auto& im = *c->im;
+    im.name = name; im.where = code; im.net = NetTransport::client(8 << 20);
+    im.net->connectRoom(code);
+    return c;
+}
+#else
 std::unique_ptr<NetClient> NetClient::connect(const std::string& hostname, uint16_t port, const std::string& name, std::string* error) {
     std::string h = hostname;
     h.erase(0, h.find_first_not_of(" \t") == std::string::npos ? h.size() : h.find_first_not_of(" \t"));
@@ -93,18 +117,21 @@ std::unique_ptr<NetClient> NetClient::connect(const std::string& hostname, uint1
     if (im.status == FAILED) { if (error) *error = im.error; return nullptr; }
     return c;
 }
+#endif
 NetClient::~NetClient() { if (im && im->net) im->net->close(NR_LEFT, {NM_LEAVE}); }
 NetClient::Status NetClient::status() const { return im->status; }
 std::string NetClient::error() const { return im->error; }
 void NetClient::poll(float) {   // the network runs on real time; a clamped or fixed frame time would drift
     double now = netNow();
+#ifndef __EMSCRIPTEN__
     if (im->lookup.valid() && im->lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         im->to.ip = im->lookup.get();
         if (im->to.ip) { im->begun = now; im->dial(); } else im->fail("Fant ikke maskinen «" + im->where.substr(0, im->where.rfind(':')) + "».");
     }
+#endif
     im->net->service([&](NetTransport::Event& e) { im->on(e); });
-    if (im->status == CONNECTING && now - im->begun > 8)
-        im->fail("Fikk ikke kontakt med " + im->where + ". Er spillet åpnet der, og slipper brannmur og ruter det gjennom?");
+    if (im->status == CONNECTING && now - im->begun > Impl::PATIENCE)
+        im->fail(im->noContact());
     im->rep.advance(now, im->slot);
     if (im->status == CONNECTING && im->rep.ready()) im->status = CONNECTED;
     if (im->status != CONNECTED) return;

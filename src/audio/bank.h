@@ -62,6 +62,7 @@ struct Bank {
     Sample s[SFX_COUNT][MAX_VAR];
     std::atomic<int> next{0}, done{0}; std::atomic<bool> cancel{false};
     void work();                           // call from any number of threads; returns when nothing is left to render
+    bool render(int job);                  // one variation: job = id + SFX_COUNT * variant; false if there is no such
     static int jobs();
     bool complete() const { return done.load() >= jobs(); }
     // A rendered variation (or null while the workers have not come that far).

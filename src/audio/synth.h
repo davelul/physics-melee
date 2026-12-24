@@ -6,14 +6,14 @@
 #include <initializer_list>
 #include <vector>
 
-#if defined(__SSE2__) || defined(_M_X64)
+#if (defined(__SSE2__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
 #include <xmmintrin.h>
 #endif
 
 namespace snd {
 // Decaying filters drift into denormal numbers, which are ~50x slower; every audio thread flushes them to zero.
 inline void flushDenormals() {
-#if defined(__SSE2__) || defined(_M_X64)
+#if (defined(__SSE2__) || defined(_M_X64)) && !defined(__EMSCRIPTEN__)
     _mm_setcsr(_mm_getcsr() | 0x8040);
 #endif
 }
