@@ -91,6 +91,13 @@ void beginSwing(AiState& S, const SimWorld& w, Brain& b, const Actor& a, const A
 
 void aiGroup(AiState& S, SimWorld& w, float dt) {
     S.world.refresh(w.st);
+    if (S.navTurn++ % 5 == 0) S.nav.updateProps(S.world);
+    else {                                                      // one target's distance field per call
+        const Actor* pick = nullptr; int n = 0;
+        for (auto& a : w.st.actors) if (a.alive) for (auto& [id, b] : S.brains) if (b.target == a.id) { n++; break; }
+        if (n) { int k = S.navTurn % n; for (auto& a : w.st.actors) if (a.alive) for (auto& [id, b] : S.brains) if (b.target == a.id) { if (k-- == 0) pick = &a; break; } }
+        if (pick) S.nav.aim(pick->id, pick->pos);
+    }
     std::erase_if(S.brains, [&](auto& k) { const Actor* a = w.st.actor(k.first); return !a || !a->alive; });
     // Deaths and lost limbs are polled: the event list may be cleared by the presentation at any time.
     for (auto& a : w.st.actors) {
@@ -158,7 +165,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     const WeaponEntity* we = b.hand >= 0 ? gs.weapon(a.weapon[b.hand]) : nullptr;
     const WeaponDef& wd = weaponDef(we ? we->def : (uint16_t)0);
     b.cls = wd.cls; b.mass = swingMass(wd);
-    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, false); b.thrustReach = weaponReach(gs, a, b.hand, true); }
+    if (!b.sw.active() || b.modeT < .1f) { b.reach = weaponReach(gs, a, b.hand, b.cls == WC_SPEAR); b.range = strikeRange(gs, a, b.hand); }
 
     // ---- target
     ActorSim* as = w.actorSim(a.id);
@@ -197,7 +204,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
     // ---- what to do
     b.sprint = false;
     Vector3 want{}; float speed = 1;
-    const float ideal = std::max(.55f, (b.cls == WC_SPEAR ? b.thrustReach * .8f : b.reach * .77f) + b.sw.rangeBias);
+    const float ideal = std::max(.55f, b.range + b.sw.rangeBias);
     bool shooter = b.hand >= 0 && weaponDef(we->def).projSpeed > 0 && (isRanged(we->def) || d > 3.5f);
     bool unarmed = b.hand < 0;
 
@@ -252,8 +259,10 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
         case MD_ENGAGE: {
             float close = b.kind == AK_KNIGHT || b.kind == AK_SHIELDBEARER ? .85f : 1.f;
             if (swinging) {
+                // he walked into it: a good fighter does not wait for the drum roll to finish
+                if (b.sw.phase == Swinger::WINDUP && b.skill > .5f && d < ideal + .1f && b.sw.t > std::max(.3f, b.sw.req.windup * .6f) && b.rng.chance(.35f * b.skill)) b.sw.req.windup = b.sw.t;
                 // step into it, but let the target walk out if he is quick
-                float aim = b.sw.req.kind == SW_THRUST ? b.thrustReach * .8f : b.sw.req.kind == SW_BASH ? .5f : ideal;
+                float aim = b.sw.req.kind == SW_THRUST ? b.range + .15f : b.sw.req.kind == SW_BASH ? .5f : ideal;
                 if (b.sw.phase == Swinger::RECOVER && b.combo <= 0 && b.rng.chance(st.backstep)) want -= u * .7f;
                 else keep(aim, .35f);
                 speed = b.sw.phase == Swinger::WINDUP ? .8f : 1.f;
@@ -267,8 +276,21 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                 }
                 break;
             }
+            // Footwork: a good fighter lets the other blade pass in front of him and answers while it is still travelling
+            const WeaponEntity* fw = nullptr; for (auto id : t->weapon) if (auto* e = gs.weapon(id); e && !fw && weaponDef(e->def).cls != WC_SHIELD) fw = e;
+            float foeReach = .62f + (fw ? weaponDef(fw->def).length : .2f);
+            bool foeSwings = fw && !isRanged(fw->def) && length(weaponPointVel(*fw, weaponDef(fw->def).length)) > 7;
+            if (foeSwings && !b.foeSwing && d < foeReach + .35f && b.rng.chance(st.backstep * b.skill * 1.1f)) { b.evadeT = .32f; b.punish = true; }
+            b.foeSwing = foeSwings;
+            bool fallen = t->status & ST_KNOCKED;
+            if (fallen && b.modeT > .3f && now >= b.pauseUntil && !b.desperate && b.rng.chance(.08f)) b.pauseUntil = now + b.rng.range(.3f, .8f) * (1.3f - st.aggression);   // lets him get up, mostly
+            if (b.evadeT > 0) {
+                b.evadeT -= dt; want -= u * 1.f; want += side * (b.strafe * .4f);
+                if (b.evadeT <= 0) b.pauseUntil = std::min(b.pauseUntil, now);
+                break;
+            }
             bool ready = now >= b.pauseUntil;
-            float hold = ready ? ideal : ideal + .55f;
+            float hold = fallen ? ideal + .3f : ready ? ideal : ideal + .55f;
             keep(hold, .5f);
             if (!ready) want += side * (b.strafe * (b.kind == AK_SWORDSMAN || b.kind == AK_BOSS_TWINBLADE ? .8f : .35f));
             speed = close;
@@ -284,6 +306,7 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
                     b.combo = b.rng.i(st.combo + (b.phase > 1)) ;
                     if (b.kind == AK_PEASANT && b.morale > .5f && b.rng.chance(.25f)) b.pauseUntil = now + b.rng.range(.3f, .9f);   // hesitates
                     else beginSwing(S, w, b, a, *t, b.sw.strikes ? b.sw.req.kind : SW_KIND_COUNT, false);
+                    if (b.punish && b.sw.active()) { b.sw.req.windup = std::max(.2f, b.sw.req.windup * .6f); b.sw.req.feint = false; b.punish = false; }
                 }
             }
             break;
@@ -400,20 +423,28 @@ void aiThink(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
             if (l < R && l > .01f) want += v * ((R - l) / R / l * 1.5f);
         }
     }
+    // Around the scenery instead of straight at it
+    if (t && d > 1.6f && (b.mode == MD_ENGAGE || b.mode == MD_RING || b.mode == MD_SHOOT || b.mode == MD_CHEER || b.mode == MD_CRAWL)) {
+        float ahead = dot(want, u);
+        if (ahead > .15f) if (Vector3 v = S.nav.lead(t->id, a.pos, t->pos); dot(v, u) < .97f) want = want - u * ahead + v * std::max(ahead, .6f);
+    }
     if (length(want) > 1) want = normalize(want);
     want = want * speed;
     // Something between us and a distant target that local steering cannot see past: commit to a way round
     if ((b.mode == MD_ENGAGE || b.mode == MD_RING || b.mode == MD_FETCH) && d > ideal + 2.8f && t) {
-        if (d < b.bestD - .25f) b.bestD = d, b.noGainT = 0;
-        else if ((b.noGainT += dt) > 1.1f && b.detourT <= 0 && b.sp == SP_NONE) {
-            b.detour = normalize(side * b.strafe - u * .15f); b.detourT = 1.1f; b.noGainT = .2f; b.bestD = 99;
+        if (d < b.bestD - .25f) { b.bestD = d; b.noGainT = 0; }
+        else if ((b.noGainT += dt) > 2.5f && b.detourT <= 0 && b.sp == SP_NONE) {
+            // keep to one side until it has clearly failed; pick the one nearer the arena's middle first
+            if (b.waySide == 0) b.waySide = dot(side, flat(a.pos)) > 0 ? -1.f : 1.f;
+            if (++b.wayFails > 3) { b.waySide = -b.waySide; b.wayFails = 0; }
+            b.detour = normalize(side * b.waySide - u * .1f); b.detourT = .8f + .3f * b.wayFails; b.noGainT = .3f; b.bestD = 99;
         }
         if (d > b.bestD + 1.5f) b.bestD = d;
-    } else b.bestD = 99, b.noGainT = 0;
+    } else { b.bestD = 99; b.noGainT = 0; b.waySide = 0; b.wayFails = 0; }
     if (b.detourT > 0) { b.detourT -= dt; want = b.detour; }
     b.dir = steer(S.world, &w, a.pos, want, b.dir, .3f * a.body.bulk);
     // Wants to move but does not: try another way round
-    bool pushing = length(b.dir) > .35f && !(a.status & (ST_KNOCKED | ST_STUN | ST_FROZEN));
+    bool pushing = length(b.dir) > .35f && !b.low && !(a.status & (ST_KNOCKED | ST_STUN | ST_FROZEN));
     if (length(flat(a.pos - b.stuckPos)) > .3f || !pushing) { b.stuckPos = a.pos; b.stuckT = std::max(0.f, pushing ? 0.f : b.stuckT - dt); }
     else if ((b.stuckT += dt) > .8f && d > ideal + .6f) {
         b.detour = normalize(side * b.strafe - u * .3f); b.strafe = -b.strafe; b.detourT = .7f; b.stuckT = 0;

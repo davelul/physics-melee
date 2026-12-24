@@ -22,7 +22,7 @@ template <class S> void primeTwist(S& s, float x) {
 
 // A throwaway copy of the actor that weaponTarget() can be asked hypothetical questions about.
 struct Probe {
-    Actor a; ActorSim s{}; const WeaponEntity *r, *l; int hand; float len; Vector3 feet;
+    Actor a; ActorSim s{}; const WeaponEntity *r, *l; int hand; float len, spot; Vector3 feet;
     Probe(const GameState& st, const Actor& me, int h, Vector3 feet, float yaw, float pitch, uint16_t buttons, bool striking = true)
         : a(me), r(st.weapon(me.weapon[0])), l(st.weapon(me.weapon[1])), hand(h), feet(feet) {
         a.yaw = yaw; a.pitch = pitch; a.pos = feet;
@@ -31,7 +31,8 @@ struct Probe {
         const Piece* c = st.piece(me.piece[P_CHEST]);
         primePose(s, buttons, striking, c && c->x.pos.y - me.pos.y < .6f * me.body.height / 1.8f);
         const WeaponEntity* e = h ? l : r;
-        len = std::max(.15f, weaponDef(e ? e->def : (uint16_t)0).length);
+        const WeaponDef& d = weaponDef(e ? e->def : (uint16_t)0);
+        len = std::max(.15f, d.length); spot = sweetSpot(d);
     }
     Xform at(Vector2 b) {
         a.blade = s.intent.blade = b; primeTwist(s, b.x);
@@ -64,10 +65,11 @@ template <class Cost> Vector2 minimise(Cost cost) {
 BladeAim aimBlade(const GameState& st, const Actor& me, int hand, Vector3 point, Vector3 feet, float yaw, float pitch, uint16_t buttons) {
     Probe p(st, me, std::max(0, hand), feet, yaw, pitch, buttons);
     BladeAim out{};
+    const float spot = buttons & B_THRUST ? 1.f : p.spot;
     out.blade = minimise([&](Vector2 b) {
         Xform x = p.at(b); float t;
         float d = segDist(point, x.pos, x.apply({0, p.len, 0}), t);
-        return d + .12f * fabsf(t - .8f);
+        return d + .14f * fabsf(t - spot);
     });
     Xform x = p.at(out.blade);
     out.miss = segDist(point, x.pos, x.apply({0, p.len, 0}), out.along);
@@ -79,6 +81,23 @@ float weaponReach(const GameState& st, const Actor& me, int hand, bool thrust) {
     float r = 0;
     for (float y : {-.5f, -.2f, .1f}) r = std::max(r, p.at({0, y}).apply({0, p.len, 0}).z);
     return r;
+}
+float sweetSpot(const WeaponDef& d) {
+    if (d.cls == WC_FLAIL) return .95f;
+    float sum = 0, w = 0;
+    for (auto& z : d.zones) {
+        if (z.type == Z_POINT || z.b.y < .2f * d.length) continue;
+        float lo = std::min(z.a.y, z.b.y), hi = std::max(z.a.y, z.b.y), k = z.type == Z_EDGE ? 1.f : .6f;
+        sum += k * (lo + (hi - lo) * (hi - lo > .4f * d.length ? .72f : .5f)); w += k;
+    }
+    return w > 0 ? std::clamp(sum / w / std::max(.1f, d.length), .5f, .98f) : .85f;
+}
+float strikeRange(const GameState& st, const Actor& me, int hand) {
+    const WeaponEntity* e = hand >= 0 ? st.weapon(me.weapon[hand]) : nullptr;
+    const WeaponDef& d = weaponDef(e ? e->def : (uint16_t)0);
+    if (!e) return .62f;
+    if (d.cls == WC_SPEAR) return weaponReach(st, me, hand, true) - .12f;
+    return weaponReach(st, me, hand, false) - (1 - sweetSpot(d)) * d.length + .03f;
 }
 Vector3 weaponTip(const WeaponEntity& w) { return w.x.apply({0, weaponDef(w.def).length, 0}); }
 Vector3 weaponPointVel(const WeaponEntity& w, float along) {
@@ -264,7 +283,7 @@ bool solveBallistic(Vector3 from, Vector3 target, Vector3 tv, float speed, float
 
 // ------------------------------------------------------------------------------- playback
 void Swinger::start(const SwingReq& r) {
-    req = r; t = 0; solveT = 0; best = 9; viaTop = false; phase = WINDUP;
+    req = r; t = 0; solveT = 0; best = gap = 9; viaTop = false; phase = WINDUP;
 }
 void Swinger::solve(const GameState& st, const Actor& me, const Actor* target, float lead, const Intent& in) {
     int hand = std::max(0, strikingHand(st, me));
@@ -310,6 +329,10 @@ void Swinger::observe(const GameState& st, const Actor& me, const Actor* target)
     Vector3 p = partPos(st, *target, req.part), a = e->x.pos, b = weaponTip(*e); float u;
     float d = segDist(p, a, b, u);
     if (d < best) best = d, bestErr = p - (a + (b - a) * u);
+    for (int k = 0; k < PART_COUNT; k++) if (const Piece* q = st.piece(target->piece[k])) {
+        Vector3 h = partInfo(target->body, (PartId)k).half;
+        gap = std::min(gap, segDist(q->x.pos, a, b, u) - std::min({h.x, h.y, h.z}));
+    }
 }
 void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Vector2 guard, float dt, Intent& in) {
     int hand = strikingHand(st, me);
@@ -338,7 +361,7 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
                 t = 0; solveT = 0; viaTop = true; break;
             }
             solve(st, me, target, req.strike * .7f, in);
-            from = blade; phase = STRIKE; t = 0; best = 9; strikes++;
+            from = blade; phase = STRIKE; t = 0; best = gap = 9; strikes++;
             break;
         }
         case STRIKE: {
@@ -353,7 +376,8 @@ void Swinger::step(const GameState& st, const Actor& me, const Actor* target, Ve
             float most = req.kind == SW_THRUST ? .26f : .18f + .16f * mass;
             if (t > most || (req.kind != SW_THRUST && t > .05f && aligned(to, .3f))) {
                 phase = RECOVER; t = 0;
-                if (target && best < 1.2f && (req.kind <= SW_RISE_RIGHT)) {
+                lastGap = std::max(0.f, gap);
+                if (target && best < 1.2f && gap > .03f && (req.kind <= SW_RISE_RIGHT)) {
                     float k = .45f / (def.length + .35f);
                     bias.y = std::clamp(bias.y * .95f + k * bestErr.y, -.4f, .4f);
                     if (req.kind >= SW_DOWN_LEFT) bias.x = std::clamp(bias.x * .9f + k * dot(bestErr, yawRight(me.yaw)), -.3f, .3f);

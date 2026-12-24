@@ -15,6 +15,8 @@ static int failures = 0, argc_v = 0;
 static const char* KN[AK_COUNT] = {"player", "peasant", "raider", "swordsman", "archer", "knight", "brute", "fanatic", "shieldb.", "butcher", "twinblade", "king"};
 static uint16_t firstOf(WeaponClass c) { for (auto& d : weaponDefs()) if (d.id && d.cls == c) return d.id; return 0; }
 
+static bool up(const GameState& st, uint16_t id) { const Actor* a = st.actor(id); return a && a->alive; }
+
 struct Rig {
     SimWorld w; AiPtr ai; Rng rng;
     std::map<uint32_t, uint16_t> owner;     // weapon -> last holder, for hit credit
@@ -70,41 +72,51 @@ static void accuracy() {
         float sum = 0, worst = 0; int n = 0, close = 0;
         for (int trial = 0; trial < 12; trial++) {
             Rig r(trial + 1);
-            uint16_t a = r.spawn(AK_SWORDSMAN, TEAM_ENEMIES, {0, .05f, 0}, 0, wi), b = r.spawn(AK_PEASANT, TEAM_PLAYERS, {0, .05f, 1.15f}, PI, 0);
+            uint16_t a = r.spawn(AK_SWORDSMAN, TEAM_ENEMIES, {0, .05f, 0}, 0, wi), b = 0;
+            float range = strikeRange(r.w.st, *r.w.st.actor(a), 0); b = r.spawn(AK_PEASANT, TEAM_PLAYERS, {0, .05f, range}, PI, 0);
             Swinger s; SwingReq q; q.kind = (SwingKind)(trial % 8); static const PartId parts[] = {P_HEAD, P_CHEST, P_LARM_R, P_THIGH_L, P_BELLY};
             q.part = parts[trial % 5];
             for (int k = 0; k < 260 && (k < 30 || s.active()); k++) {
                 if (k == 20) s.start(q);
                 const Actor &A = *r.w.st.actor(a), &B = *r.w.st.actor(b);
                 Intent in; in.yaw = 0; Vector3 p = partPos(r.w.st, B, q.part);
-                in.pitch = atan2f(p.y - 1.45f, 1.15f);
+                in.pitch = atan2f(p.y - 1.45f, range);
                 s.step(r.w.st, A, &B, {.3f, .1f}, SIM_DT, in);
                 r.w.setIntent(a, in); r.w.step(); r.w.st.events.clear();
             }
             if (argc_v) printf("   %d part %d miss %.2f range %.2f\n", trial % 8, q.part, s.lastMiss, s.rangeBias);
-            if (s.strikes) { sum += s.lastMiss; worst = std::max(worst, s.lastMiss); n++; close += s.lastMiss < .16f; }
+            if (s.strikes) { sum += s.lastGap; worst = std::max(worst, s.lastGap); n++; close += s.lastGap < .04f; }
         }
-        printf("  %-12s strikes %d  mean miss %.3f m  worst %.3f  within 16 cm: %d\n", weaponDef(wi).name, n, sum / std::max(1, n), worst, close);
-        CHECK(n == 12 && close >= 8, "blade does not reach the aimed part");
+        printf("  %-12s strikes %d  mean gap to the body %.3f m  worst %.3f  touched: %d\n", weaponDef(wi).name, n, sum / std::max(1, n), worst, close);
+        CHECK(n == 12 && close >= 10, "blade does not reach the target");
     }
 }
 
+static std::string dbg(Rig& r, uint16_t id) {
+    const Actor& a = *r.w.st.actor(id); std::string s;
+    const uint16_t b = r.w.actorSim(id)->intent.buttons;
+    if (const WeaponEntity* e = r.w.st.weapon(a.weapon[0])) { char t[32]; snprintf(t, sizeof t, "v%.0f ", length(weaponPointVel(*e, weaponDef(e->def).length))); s += t; }
+    if (b & B_BLOCK) s += "blk "; if (b & B_ATTACK) s += "pow "; if (b & B_THRUST) s += "thr "; if (b & B_KICK) s += "kick "; if (b & B_DODGE) s += "dodge ";
+    if (a.status & ST_KNOCKED) s += "KNOCKED "; if (r.w.actorSim(id)->stumble > 0) s += "stumble ";
+    return s;
+}
 struct DuelResult { int a = 0, b = 0, draw = 0, hitsA = 0, hitsB = 0, strikesA = 0, strikesB = 0, nA = 0, pA = 0, nB = 0, pB = 0, clashes = 0; float firstStrike = 0, dur = 0; };
-static DuelResult duel(ActorKind ka, ActorKind kb, int n, float limit = 25) {
+static DuelResult duel(ActorKind ka, ActorKind kb, int n, float limit = 25, int seed = 0) {
     DuelResult o;
     for (int k = 0; k < n; k++) {
-        Rig r(k * 7 + 3); r.bowShim = true;
+        Rig r(k * 7 + 3 + seed); r.bowShim = true;
         uint16_t a = r.spawn(ka, TEAM_ENEMIES, {0, .05f, -3.5f}, 0), b = r.spawn(kb, TEAM_PLAYERS, {0, .05f, 3.5f}, PI);
+        if (argc_v > 1) printf("%s vs %s\n", weaponDef(r.w.st.weapon(r.w.st.actor(a)->weapon[0])->def).name, weaponDef(r.w.st.weapon(r.w.st.actor(b)->weapon[0])->def).name);
         float first = limit; int t = 0, sa = 0, sb = 0; AiInfo ia{}, ib{};
         for (; t < limit * 120; t++) {
             r.step();
             if (aiInfo(*r.ai, a, ia)) sa = ia.strikes;
             if (aiInfo(*r.ai, b, ib)) sb = ib.strikes;
-            if (argc_v > 1 && t % 12 == 0) printf("   %.1f d %.2f | %s hp %.2f sw %d | %s hp %.2f sw %d\n", t / 120.f, length(r.w.st.actor(a)->pos - r.w.st.actor(b)->pos), ia.mode, r.w.st.actor(a)->hp, sa, ib.mode, r.w.st.actor(b)->hp, sb);
+            if (argc_v > 1 && t % 12 == 0) printf("   %.1f d %.2f | %s hp %.2f st %.2f sw %d miss %.2f %s| %s hp %.2f st %.2f sw %d miss %.2f %s\n", t / 120.f, length(r.w.st.actor(a)->pos - r.w.st.actor(b)->pos), ia.mode, r.w.st.actor(a)->hp, r.w.st.actor(a)->stamina, sa, ia.lastGap, dbg(r, a).c_str(), ib.mode, r.w.st.actor(b)->hp, r.w.st.actor(b)->stamina, sb, ib.lastGap, dbg(r, b).c_str());
             if (sa + sb && first == limit) first = t / 120.f;
-            if (!r.w.st.actor(a)->alive || !r.w.st.actor(b)->alive) break;
+            if (!up(r.w.st, a) || !up(r.w.st, b)) break;
         }
-        bool A = r.w.st.actor(a)->alive, B = r.w.st.actor(b)->alive;
+        bool A = up(r.w.st, a), B = up(r.w.st, b);
         (A == B ? o.draw : A ? o.a : o.b)++;
         o.hitsA += r.hits[a]; o.hitsB += r.hits[b]; o.strikesA += sa; o.strikesB += sb; o.nA += ia.noticed; o.pA += ia.parries; o.nB += ib.noticed; o.pB += ib.parries; o.clashes += r.clashes;
         o.firstStrike += first / n; o.dur += t / 120.f / n;
@@ -133,21 +145,22 @@ static void pack(int players, std::initializer_list<ActorKind> kinds, uint32_t s
         r.step();
         std::map<uint16_t, int> on; int alive = 0;
         for (uint16_t id : en) {
-            Actor* a = st.actor(id); AiInfo i; if (!a->alive || !aiInfo(*r.ai, id, i)) continue;
+            Actor* a = st.actor(id); AiInfo i; if (!up(st, id) || !aiInfo(*r.ai, id, i)) continue;
             alive++; if (i.token) on[i.target]++;
             if (i.strikes && first < 0) first = ticks / 120.f;
             if (length(Vector3{a->pos.x, 0, a->pos.z}) > r.w.arena()->radius + .3f) outside++;
             auto& s = still[id];
             bool wants = Vector2Length(r.w.actorSim(id)->intent.move) > .4f && !(a->status & ST_KNOCKED);
             if (!wants || length(a->pos - s.first) > .25f) s = {a->pos, 0.f}; else s.second += SIM_DT;
+            if (s.second > 2 && s.second < 2 + 1.5f * SIM_DT && argc_v) printf("   stuck: %s %s legs %d lost %x at %.1f %.1f move %.1f %.1f status %x target d %.1f\n", KN[a->body.kind], i.mode, legsWorking(*a), a->disabledParts, a->pos.x, a->pos.z, r.w.actorSim(id)->intent.move.x, r.w.actorSim(id)->intent.move.y, a->status, st.actor(i.target) ? length(st.actor(i.target)->pos - a->pos) : -1.f);
             stuckMax = std::max(stuckMax, s.second);
-            for (uint16_t o : en) if (o < id) { Actor* b = st.actor(o); if (b->alive && !(b->status & ST_KNOCKED) && length(a->pos - b->pos) < .5f) crowd++; }
+            for (uint16_t o : en) if (o < id) { Actor* b = st.actor(o); if (up(st, o) && !(b->status & ST_KNOCKED) && length(a->pos - b->pos) < .5f) crowd++; }
         }
         for (auto& [t, c] : on) maxAttack = std::max(maxAttack, c);
-        int up = 0; for (uint16_t id : pl) up += st.actor(id)->alive;
-        if (!alive || !up) break;
+        int left = 0; for (uint16_t id : pl) left += up(st, id) && !(st.actor(id)->status & ST_DOWN);
+        if (!alive || !left) break;
     }
-    int pa = 0, ea = 0; for (auto i : pl) pa += r.w.st.actor(i)->alive; for (auto i : en) ea += r.w.st.actor(i)->alive;
+    int pa = 0, ea = 0; for (auto i : pl) pa += up(r.w.st, i); for (auto i : en) ea += up(r.w.st, i);
     int ph = 0, eh = 0; for (auto i : pl) ph += r.hits[i]; for (auto i : en) eh += r.hits[i];
     printf("  %dp vs %zu: players left %d, enemies left %d, %.1fs | hits %d/%d | first strike %.1fs, max attackers %d, crowd %.2f, stuck %.1fs | ai %.3f ms bot %.3f ms/tick\n", players, en.size(), pa, ea, ticks / 120.f,
         ph, eh, first, maxAttack, crowd / (float)std::max(1, ticks), stuckMax, r.aiMs / r.ticks, botMs / r.ticks);
@@ -175,10 +188,10 @@ static void archery() {
                 float& d = best.try_emplace(p.id, 9.f).first->second;
                 d = std::min(d, p.stuckPiece ? 0.f : length(p.x.pos - partPos(r.w.st, *r.w.st.actor(b), P_CHEST)));
             }
-            if (!r.w.st.actor(b)->alive) break;
+            if (!up(r.w.st, b)) break;
         }
         int near = 0; for (auto& [id, d] : best) { shots++; near += d < .45f; }
-        printf("  %-12s shots %d, on the body %d, target %s\n", weaponDef(def).name, shots, near, r.w.st.actor(b)->alive ? "alive" : "dead");
+        printf("  %-12s shots %d, on the body %d, target %s\n", weaponDef(def).name, shots, near, up(r.w.st, b) ? "alive" : "dead");
         CHECK(shots >= 2 && near >= 1, "archer cannot hit a strafing target");
     }
 }
@@ -202,12 +215,12 @@ static void injuries() {
             r.w.setIntent(b, {});
             r.w.actorSim(a)->bleedMul = 0;
             r.step();
-            Actor* q = r.w.st.actor(a); if (!q->alive) break;
+            Actor* q = r.w.st.actor(a); if (!up(r.w.st, a)) break;
             AiInfo i; if (aiInfo(*r.ai, a, i)) modes[i.mode] += SIM_DT, strikes = i.strikes;
             rearmed |= q->weapon[0] || q->weapon[1]; kicked |= (r.w.actorSim(a)->intent.buttons & B_KICK) != 0;
             moved = std::max(moved, length(q->pos - from));
         }
-        printf("  %-15s alive %d rearmed %d kicked %d strikes %d moved %.1f |", what[test], r.w.st.actor(a)->alive, rearmed, kicked, strikes, moved);
+        printf("  %-15s alive %d rearmed %d kicked %d strikes %d moved %.1f |", what[test], up(r.w.st, a), rearmed, kicked, strikes, moved);
         for (auto& [m, t] : modes) printf(" %s %.1f", m.c_str(), t);
         printf("\n");
         if (test < 2) CHECK(rearmed, "never picked a weapon up again");
@@ -228,19 +241,21 @@ static void hazards() {
     float worst = 9; int arrived = 0;
     for (int t = 0; t < 120 * 8; t++) {
         r.w.setIntent(b, {}); r.w.actorSim(b)->bleedMul = 0; r.step();
-        if (!st.actor(b)->alive) break;
+        if (!up(st, b)) break;
         for (uint16_t e : en) for (auto& p : st.props) if (p.type == PROP_SPIKES || p.type == PROP_SAW) worst = std::min(worst, length(Vector3{st.actor(e)->pos.x - p.x.pos.x, 0, st.actor(e)->pos.z - p.x.pos.z}));
     }
     for (uint16_t e : en) arrived += length(st.actor(e)->pos - st.actor(b)->pos) < 5.5f;
+    if (argc_v) for (uint16_t e : en) { AiInfo i{}; aiInfo(*r.ai, e, i); printf("   %.1f %.1f %s\n", st.actor(e)->pos.x, st.actor(e)->pos.z, i.mode); }
     printf("  closest to a trap %.2f m, %d of 4 got across\n", worst, arrived);
     CHECK(worst > .85f, "walked into a trap");
     CHECK(arrived >= 3, "traps stop them completely");
 }
 
 int main(int argc, char** argv) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     argc_v = argc > 1 ? argc - 1 : 0;
     bool longRun = argc > 1 && !strcmp(argv[1], "long");
-    if (argc == 4) { ActorKind a = (ActorKind)atoi(argv[2]), b = (ActorKind)atoi(argv[3]); duel(a, b, 1); return 0; }
+    if (argc == 4) { ActorKind a = (ActorKind)atoi(argv[2]), b = (ActorKind)atoi(argv[3]); duel(a, b, 1); duel(a, b, 1, 25, 7); return 0; }
     accuracy();
     archery();
     injuries();

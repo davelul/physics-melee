@@ -16,7 +16,7 @@ struct BotState {
     double pauseUntil = 0, dodgeReady = 0, kickReady = 0;
     int combo = 0, hand = -1;
     bool started = false, wasParrying = false, sprint = false, interact = false;
-    float reach = 1.2f, thrustReach = 1.5f;
+    float range = 1;
     Vector3 dir{};
 };
 Intent botPlay(BotState& b, const GameState& st, uint16_t actorId, float dt);

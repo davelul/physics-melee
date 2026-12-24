@@ -40,7 +40,7 @@ void defend(AiState& S, SimWorld& w, Brain& b, const Actor& a, float dt) {
     if (ans == Parrier::DODGE) { b.dodgeReady = now + 1.6; b.dodgeT = .12f; b.sw.cancel(); }
     if (ans != Parrier::PARRY) return;
     // The aggressive ones finish what they started
-    if (b.sw.phase == Swinger::WINDUP && b.sw.t > b.sw.req.windup * .6f && st.aggression > .7f) return;
+    if (b.sw.phase == Swinger::WINDUP && b.sw.t > b.sw.req.windup * (b.kind == AK_KNIGHT ? .4f : .6f) && (st.aggression > .7f || b.kind == AK_KNIGHT)) return;
     b.sw.cancel();
     b.wasParrying = true;
 }
@@ -163,8 +163,9 @@ void aiPlay(AiState& S, SimWorld& w, Brain& b, Actor& a, float dt) {
 
     // Feet and foreheads: when unarmed, when crowded, and to open a shield
     if (t && standing(*t) && d < .95f + .25f * a.body.height / 1.8f && now > b.kickReady && b.legs == 2 && !b.sw.committed() && b.mode != MD_FLEE && b.mode != MD_COWER) {
-        float p = b.hand < 0 ? .06f : shieldHand(gs, *t) >= 0 ? .015f : .006f;
-        if (b.rng.chance(p * dt * 120)) { in.buttons |= B_KICK; b.kickReady = now + (b.hand < 0 ? 1.1 : 3); }
+        bool cramped = b.range > 1.05f && d < b.range - .3f;      // a halberd needs room: make some
+        float p = b.hand < 0 ? .06f : cramped ? .03f : shieldHand(gs, *t) >= 0 ? .015f : .006f;
+        if (b.rng.chance(p * dt * 120)) { in.buttons |= B_KICK; b.kickReady = now + (b.hand < 0 ? 1.1 : cramped ? 2 : 3); if (b.sw.phase == Swinger::WINDUP) b.sw.cancel(); }
     }
     if (b.mode == MD_FETCH && b.reachT > 0 && fmodf(b.reachT, .2f) < .1f) in.buttons |= B_INTERACT;
 
