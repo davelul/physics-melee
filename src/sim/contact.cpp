@@ -151,18 +151,18 @@ void SimWorld::Impl::clashes(float dt) {
             if (A->d->zones.size() > 1) { hw = fabsf(A->d->zones[0].b.x); hh = fabsf(A->d->zones[1].b.y); }
             const bool round = fabsf(hw - hh) < .03f, ball = B->d->cls == WC_FLAIL;
             const float face = .05f;
-            int n = ball ? 11 : 10; float bestSp = 0, bestDepth = 0; Vector3 at{}; Vector3 N = A->e->x.dir({0, 0, SHIELD_OUT_Z}); bool hit = false, byBall = false;
+            int n = ball ? 11 : 10; float bestSp = 0, bestDepth = 0; Vector3 at{}; Vector3 N = A->e->x.dir({0, 0, 1}); bool hit = false, byBall = false;
             for (int q = 0; q <= n; q++) {
                 const bool isBall = q == 11;
                 Vector3 lp{0, B->reach * (.12f + .88f * std::min(q, 10) / 10.f), 0};
                 Vector3 now = isBall ? B->w->ball : B->e->x.apply(lp), was = isBall ? now - B->w->ballVel * dt : B->e->prevX.apply(lp);
                 Vector3 l0 = A->e->prevX.inv(was), l1 = A->e->x.inv(now);
-                float z0 = l0.z * SHIELD_OUT_Z - face, z1 = l1.z * SHIELD_OUT_Z - face;
+                float z0 = l0.z - face, z1 = l1.z - face;
                 if (z0 < -.02f || z1 > (isBall ? .05f : .012f) || z1 < -.45f) continue;
                 Vector3 c = lerp(l0, l1, z0 - z1 > 1e-5f ? saturate(z0 / (z0 - z1)) : 1.f);
                 bool in = round ? c.x * c.x + c.y * c.y < hw * hw * 1.06f : fabsf(c.x) < hw * 1.03f && fabsf(c.y) < hh * 1.03f;
                 if (!in) continue;
-                Vector3 p = A->e->x.apply({c.x, c.y, face * SHIELD_OUT_Z});
+                Vector3 p = A->e->x.apply({c.x, c.y, face});
                 float sp = -dot((isBall ? B->w->ballVel : pointVel(*B, now)) - pointVel(*A, p), N);
                 float depth = -z1 + .015f;
                 if (!hit || sp > bestSp) { bestSp = sp; at = p; hit = true; byBall = isBall; }

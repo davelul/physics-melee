@@ -166,22 +166,22 @@ Xform weaponTarget(const PoseInput& in, int hand) {
     if (s.rise < .55f && s.crawl < .5f) {               // getting up: the weapon stays low and out of the way
         Vector3 p = sh + f * .30f * k + r * (.12f * side * k); p.y = std::max(ground + .14f, sh.y - .5f * k);
         Vector3 dir = normalize(f * .9f + r * (.35f * side) + UP * .12f);
-        if (d.cls == WC_SHIELD) return {p + UP * .1f, quatFromUpSide(normalize(UP + f * .5f), cross(normalize(f - r * .6f), UP) * -SHIELD_OUT_Z)};
+        if (d.cls == WC_SHIELD) return {p + UP * .1f, quatFromUpSide(normalize(UP + f * .5f), cross(UP, normalize(f - r * .6f)))};
         return {p, quatFromUpSide(dir, UP * -1)};
     }
     if (d.cls == WC_SHIELD) {
         float g = s.guard;
-        float az = mixf(-34 * D, mx * 34 * D, g), el = mixf(0, my * 28 * D + a.pitch * .7f, g);
+        float az = mixf(-34 * D, (mx * 36 - 17) * D, g), el = mixf(0, my * 28 * D + a.pitch * .7f, g);
         if (other && !g) az += mx * .15f;
         Vector3 n = aimDir(a.yaw, az, el);
         Vector3 rest = sh + f * .27f * k - r * .13f * k - UP * .20f * k;
-        Vector3 up = mid + n * (.44f * k) + UP * ((my * .16f - .06f) * k) + r * (mx * .10f - .04f) * k;
+        Vector3 up = mid + n * (.44f * k) + UP * ((my * .16f - .06f) * k) + r * (mx * .10f - .07f) * k;
         Vector3 p = reach(lerp(rest, up, g), sh, armR * .97f);
         p = lerp(p, sh + f * .42f * k + UP * -.05f, low);
         // bigger shields must clear the floor
         p.y = std::max(p.y, ground + std::min(d.length, .62f) + .04f - .25f * low);
         Vector3 u = normalize(UP + r * (g * mx * .25f) + f * (.12f * (1 - g)));
-        return {p, quatFromUpSide(u, cross(n, u) * -SHIELD_OUT_Z)};
+        return {p, quatFromUpSide(u, cross(u, n))};
     }
     if (d.cls == WC_BOW) {
         Vector3 aim = s.aim;
@@ -198,8 +198,8 @@ Xform weaponTarget(const PoseInput& in, int hand) {
         Vector3 aim = s.aim, hr = normalize(cross(aim, UP), r);
         float w = smooth(s.aimW), load = (1 - a.draw) * (1 - w);
         Vector3 ld = normalize(f * .8f - r * .45f - UP * (.15f + .5f * load));
-        Xform hi{sh + aim * (.24f * k) + UP * (.02f * k) - hr * (.04f * k), quatFromUpSide(cross(hr, aim), aim)};
-        Xform lo{sh + (f * .25f - UP * .28f - r * .08f) * k, quatFromUpSide(cross(normalize(cross(ld, UP), r), ld), ld)};
+        Xform hi{sh + aim * (.24f * k) + UP * (.02f * k) - hr * (.04f * k), quatFromUpSide(aim, cross(aim, cross(hr, aim)))};     // bolt +Y, top +Z
+        Xform lo{sh + (f * .25f - UP * .28f - r * .08f) * k, quatFromUpSide(ld, cross(ld, cross(normalize(cross(ld, UP), r), ld)))};
         return {lerp(lo.pos, hi.pos, w), QuaternionSlerp(lo.rot, hi.rot, w)};
     }
 
@@ -347,10 +347,10 @@ void computePose(const PoseInput& in, Xform out[PART_COUNT]) {
         Vector3 elbowDir = UP * -1.f + r * (sg * .55f) - f * .35f;
         bool solid = false;
         if (held) {
-            hand = xbow ? held->x.apply({gripY, gripY > 0 ? .0f : -.02f, 0}) : held->x.apply({0, gripY, 0});
-            handUp = held->x.dir(xbow ? Vector3{1, 0, 0} : UP);
+            hand = held->x.apply({0, gripY, xbow && gripY <= 0 ? -.02f : 0.f});
+            handUp = held->x.dir(UP);
             Vector3 out_ = normalize(hand - sj);
-            Vector3 ed = held->x.dir(xbow ? UP : Vector3{1, 0, 0}); if (dot(ed, out_) < 0) ed = Vector3Negate(ed);
+            Vector3 ed = held->x.dir(xbow ? Vector3{0, 0, 1} : Vector3{1, 0, 0}); if (dot(ed, out_) < 0) ed = Vector3Negate(ed);
             along = out_ + ed * .55f + f * .2f;
             if (weaponDef(held->def).cls == WC_SHIELD) { along = out_ + f * .5f; elbowDir = UP * -1.f + r * (sg * .4f); }
             elbowDir += r * (sg * .35f * saturate((hand.y - sj.y) / (.3f * k) + .5f));
