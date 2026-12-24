@@ -59,7 +59,7 @@ void Ui::Impl::itemCard(Pane& p, Rectangle r, uint8_t kind, uint16_t id, int cos
     } else {
         float ic = std::min(q.width * .72f, q.height * .36f), y = q.y + 22 + ic / 2;
         d.item(kind, id, {cx, y}, ic, WHITE, 1 + .05f * hot); y += ic / 2 + 30;
-        if (d.textW(F_BLACK, 24, t.name) > q.width - 46 && t.name.find(' ') != std::string::npos) y = d.para(F_BLACK, 23, {cx, y - 8}, q.width - 20, t.name, INK, AL_CENTER, 2) - 4;
+        if (d.textW(F_BLACK, 24, t.name) > q.width - 46 && t.name.find(' ') != std::string::npos) y = d.para(F_BLACK, 23, {cx, y - 8}, q.width - 40, t.name, INK, AL_CENTER, 2) - 4;
         else { d.fit(F_BLACK, 28, {cx, y}, q.width - 40, t.name, INK, AL_CENTER); y += 24; }
         d.fit(F_TEXT, 17, {cx, y}, q.width - 30, t.kind + (kind <= IK_ARMOR ? " · " + roman(t.tier) : ""), t.cursed ? BLOOD_DK : alpha(INK, .75f), AL_CENTER);
         float foot = showCost ? 44.f : 16.f;
