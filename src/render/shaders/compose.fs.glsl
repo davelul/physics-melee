@@ -116,7 +116,7 @@ void main() {
             }
             #ifndef FAST
             if (zA > zA * 0. ) {
-                ivec2 h = AT(o * 7.5 * ls); vec4 ih = texelFetch(uNid, h, 0);
+                ivec2 h = AT(o * 8.5 * ls); vec4 ih = texelFetch(uNid, h, 0);
                 if (ih.a > 0. && ih.a < .999 && ih.a != idA.a) { float zh = linZ(texelFetch(uDepth, h, 0).r); halo += smoothstep(.25, .8, zA - zh) * smoothstep(22., 8., zh); }
             }
             #endif
@@ -125,9 +125,10 @@ void main() {
         halo = smoothstep(0., 3., halo);
     }
     // engravers leave the paper bare around a figure so that it stands free of the background
-    col = mix(col, inv ? uPaper.rgb : mix(uPaper.rgb, uFog.rgb, .3), halo * .62);
+    col = mix(col, inv ? uPaper.rgb : mix(uPaper.rgb, uFog.rgb, .3), halo * .72);
     float fog = 1. - exp(-pow(min(zA, fgZ) / uInk.w, 1.6));
     vec3 lc = mix(inv ? uInk.rgb : uInk.rgb * .8, uFog.rgb, fog * .8);
+    if (id0.a == 0. && idA.a == 0. && thick < .05) lc = mix(lc, inv ? uTone.rgb : uPaper.rgb * uTone.rgb * .8, inv ? .40 : .22);
     col = mix(col, lc, max(thin * .92, thick));
     oCol = vec4(col, 1.);
 }

@@ -186,7 +186,8 @@ void main() {
     // ---- tone: D = darkness wanted from the lines
     float light = sat(ndl * .72 + .28) * mix(1., .30, (1. - shadow) * uSun.w);
 #ifdef DYN
-    light = sat(ndl * .62 + .40) * mix(1., .42, (1. - shadow) * uSun.w);
+    light = sat(ndl * .60 + .40) * mix(1., .55, (1. - shadow) * uSun.w);
+    light = sat(light + .16 * sat(dot(n, v)));     // fill from the reader's side: figures never sink into the shade
 #endif
     float D = 1. - light, alb = 0., extra = 0.;
     vec3 base = paper, U1, U2, U3;
@@ -253,7 +254,7 @@ void main() {
     } else if (surf == 11) {                      // ---- stone
 #ifndef DYN
         float mott = nz(vW * 1.7) * .6 + nz(vW * 6.3) * .4;
-        D += (mott - .5) * .30;
+        D += (mott - .5) * .13;
         float cr = abs(nz(vW * 2.3 + 11.) + .35 * nz(vW * 9.) - .68), pick = nz(vW * .55 + 5.);
         extra = smoothstep(.016, .004, cr) * smoothstep(.66, .78, pick) * smoothstep(14., 6., dist) * .7;
         // a few pits and ticks of the burin on bare stone
@@ -318,7 +319,7 @@ void main() {
             n = normalize(n + vec3(-hx, 0., -hz) * 2.2 * (1. - thick) );
         }
     }
-    D = min(D, .93);
+    D = min(D * .90, .80);
 #endif
 
     // ---- lay the ink
@@ -332,16 +333,25 @@ void main() {
 #ifdef DYN
     if (inv) want = want * .92 - .04;
 #else
-    if (inv) want = min(want * .56 - .07, .44);      // scenery stays dark so that the lit figures carry the picture
+    if (inv) want = min(want * .74 - .03, .42);      // scenery stays dark so that the lit figures carry the picture
 #endif
     float k = engrave(hp, U1, U2, U3, ln, lv, px, want, sp * (1. + .25 * fog));
-    float block = smoothstep(.34, .42, D + (nz(hp * 7.) - .5) * .05);        // the second woodblock
+    #ifdef DYN
+    float b0 = .46;
+#else
+    float b0 = .36;
+#endif
+    float block = smoothstep(b0, b0 + .08, D + (nz(hp * 7.) - .5) * .05);        // the second woodblock
     if (inv) { extra *= 1.; k = max(k * (1. - extra), 0.); base = mix(base, base * .0 + uTone.rgb, uTone.w * (1. - block)); }
-    else { k = max(k, extra); base = mix(base, base * uTone.rgb, uTone.w * block); base = mix(base, base * uTone.rgb, .35 * uTone.w * smoothstep(.62, .70, D)); }
+    else { k = max(k, extra); base = mix(base, base * uTone.rgb, uTone.w * block); base = mix(base, base * uTone.rgb, .35 * uTone.w * smoothstep(b0 + .26, b0 + .34, D)); }
 #ifdef DYN
     if (!inv) base = mix(base, vec3(1., .985, .94), .55 * smoothstep(.22, .10, D) * float(surf != 12));  // carved highlights lift the figures
 #endif
     vec3 lineCol = ink;
+#ifndef DYN
+    // scenery is printed from its own, paler plate so that black belongs to the figures
+    lineCol = mix(ink, inv ? uTone.rgb : paper * uTone.rgb * .8, (inv ? .38 : .26) + .26 * smoothstep(5., 20., z));
+#endif
     vec3 c = mix(base, lineCol, k);
 #ifdef DYN
     if ((fl & FL_WET) != 0) {     // organs
@@ -362,12 +372,12 @@ void main() {
     if (blood > .01 || rim > .01) {
         vec3 bcol = bm.rgb * (inv ? 1.25 : 1.);
         float fresh = smoothstep(.30, .62, bcol.r);
-        float lit = sat(ndl * .5 + .5) * (.5 + .5 * shadow);
-        vec3 bc = bcol * (.5 + .55 * lit) * mix(1.12, .82, thick);
+        float lit = sat(ndl * .5 + .5) * (.7 + .3 * shadow);
+        vec3 bc = bcol * (.55 + .55 * lit) * mix(1.12, .82, thick);
         vec3 r = reflect(-v, n);
         // the puddle mirrors the sky as a few carved highlights
         float hl = smoothstep(.62, .70, nz(vec3(vW.x * 5., 1., vW.z * 16.)) + .25 * pow(sat(dot(r, uSun.xyz)), 12.)) * smoothstep(.05, .5, thick);
-        bc = mix(bc, vec3(1., .90, .84), hl * fresh * .7 * smoothstep(18., 6., dist));
+        bc = mix(bc, inv ? bcol * 1.5 + vec3(.10, .03, .02) : vec3(1., .90, .84), hl * fresh * .7 * smoothstep(18., 6., dist));
         bc = mix(bc, bcol * .22, strokes(vW, U1, vec3(0., 1., 0.), v, px, .12 + .5 * D, sp) * .85);
         c = mix(c, bc, blood);
         c = mix(c, inv ? bcol * .35 : ink, rim * (inv ? .8 : .75));
