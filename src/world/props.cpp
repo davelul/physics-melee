@@ -23,9 +23,9 @@ CpuMesh buildPropMesh(PropType t) {
     switch (t) {
         case PROP_BARREL: return barrel(false);
         case PROP_EXPLOSIVE: return barrel(true);
-        case PROP_SPIKES:   // sits flush; the spikes themselves rise when Prop.x moves up by SPIKE_RISE
-            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { float x = (i - 1.5f) * .36f, z = (j - 1.5f) * .36f; m.append(lathe({{.03f, -.62f}, {.03f, -.30f}, {.046f, -.26f}, {.03f, -.13f}, {0, .0f}}, 6, SURF_METAL, 25, 0, 1, 1, 140), at({x, -.0f, z})); }
-            m.append(box({.7f, .025f, .7f}, .008f, SURF_METAL, 70), at({0, -.62f, 0}));
+        case PROP_SPIKES:   // raised pose, the plate just below the floor
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { float x = (i - 1.5f) * .36f, z = (j - 1.5f) * .36f; m.append(lathe({{.03f, -.62f}, {.03f, -.30f}, {.046f, -.26f}, {.03f, -.13f}, {0, .0f}}, 6, SURF_METAL, 25, 0, 1, 1, 140), at({x, SPIKE_RISE, z})); }
+            m.append(box({.7f, .025f, .7f}, .008f, SURF_METAL, 70), at({0, SPIKE_RISE - .62f, 0}));
             return m;
         case PROP_SAW: {   // vertical blade, axle along local Z, half sunk in the floor
             const int T = 20; float R = .78f; std::vector<V2> p; for (int k = 0; k < T; k++) { float a = 2 * PI * k / T, b = 2 * PI * (k + .72f) / T; p.push_back({cosf(a) * R * .86f, sinf(a) * R * .86f}); p.push_back({cosf(b) * R, sinf(b) * R}); }
@@ -36,7 +36,7 @@ CpuMesh buildPropMesh(PropType t) {
             for (int k = 0; k < 3; k++) { float a = 2 * PI * k / 3; V3 o{sinf(a), 0, cosf(a)}; m.append(tube({o * .36f, o * .17f + V3{0, .42f, 0}, o * .22f + V3{0, .78f, 0}, o * .36f + V3{0, .98f, 0}}, {.024f, .02f, .02f, .022f}, 5, SURF_METAL, false, 50, 95)); }
             m.append(lathe({{.1f, .66f}, {.27f, .74f}, {.36f, .9f}, {.38f, .92f}, {.36f, .94f}, {.3f, .9f}, {.0f, .86f}}, 12, SURF_METAL, 28, 0, 1, 1, 85)); std::vector<V3> rg; for (int k = 0; k < 14; k++) { float a = 2 * PI * k / 14; rg.push_back({sinf(a) * .2f, .44f, cosf(a) * .2f}); } m.append(tube(rg, .012f, 4, SURF_METAL, true, 95));
             for (int k = 0; k < 8; k++) { float a = 2 * PI * k / 8; m.append(cone({sinf(a) * .36f, .92f, cosf(a) * .36f}, {sinf(a) * .43f, 1.06f, cosf(a) * .43f}, .022f, 4, SURF_METAL, 20, 110)); }
-            for (int k = 0; k < 7; k++) m.append(rock({.09f, .06f, .08f}, 0, r, .3f, k & 1 ? SURF_GLOW : SURF_STONE), at({sinf(k * .9f) * .19f, .92f, cosf(k * .9f) * .19f}, k)); m.append(flame(.6f, 5), at({0, .9f, 0}));
+            for (int k = 0; k < 7; k++) m.append(rock({.09f, .06f, .08f}, 0, r, .3f, k & 1 ? SURF_GLOW : SURF_STONE), at({sinf(k * .9f) * .19f, .92f, cosf(k * .9f) * .19f}, k));
             return m;
         }
         case PROP_CAGE: {   // person-sized, centred

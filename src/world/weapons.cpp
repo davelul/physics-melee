@@ -199,6 +199,12 @@ struct Maker {
     template <class X, class = std::enable_if_t<std::is_same_v<X, Xform>>> void add(const CpuMesh& o, const X& x) { m.append(o, x); }
     float pommelY(float def) const { for (auto* z : B) if (z->a.y < -.02f) return -(z->a.y + z->b.y) * .5f; return def; }
     float pommelR(float def) const { for (auto* z : B) if (z->a.y < -.02f) return z->radius; return def; }
+    // where the second hand slides on axes, hammers and poles (offhandY in sim/pose.cpp)
+    CpuMesh upperGrip(float r) const {
+        float z0 = d.length; for (auto& z : d.zones) if (z.a.y > .1f) z0 = std::min(z0, std::min(z.a.y, z.b.y));
+        float hi = std::clamp(z0 - .12f, .14f, .46f) + .05f, lo = std::max(.12f, hi - .30f);
+        return wraps(lo, hi, r, std::max(2, (int)((hi - lo) / .026f)));
+    }
     // main point = the highest one near the axis
     const StrikeZone* top() const { const StrikeZone* t = nullptr; for (auto* z : P) if (fabsf(z->b.y - z->a.y) > fabsf(z->b.x - z->a.x) && (!t || z->b.y > t->b.y)) t = z; return t; }
 
@@ -252,7 +258,7 @@ struct Maker {
             case SW_WAVY: {
                 float rw = two ? .025f : .022f;
                 auto wave = [=](float y) { return .0085f * ss(e0 - .01f, e0 + .05f, y) * sinf((y - e0) * 2 * PI / .105f); };
-                b.n = 72; b.xl = [=](float y) { return -(rw - .006f * saturate((y - g) / (tipY - g))) + wave(y); }; b.xr = [=](float y) { return (rw - .006f * saturate((y - g) / (tipY - g))) + wave(y); };
+                b.n = 62; b.xl = [=](float y) { return -(rw - .006f * saturate((y - g) / (tipY - g))) + wave(y); }; b.xr = [=](float y) { return (rw - .006f * saturate((y - g) / (tipY - g))) + wave(y); };
                 b.fw = .12f; b.fend = .35f;
                 add(crossGuard(g - .008f, two ? .15f : .09f, .008f, hilt, .03f, 1.7f)); add(ringLoop({0, g + .01f, .028f}, {0, 1, 0}, .026f, .004f, 12, hilt)); add(ringLoop({0, g + .01f, -.028f}, {0, 1, 0}, .026f, .004f, 12, hilt));
                 add(hooks(e0 - .03f, .055f, hilt)); add(knob(-py, .027f, hilt, 10)); break;
@@ -408,7 +414,7 @@ struct Maker {
         if (d.look == AX_DOUBLE) add(spike({0, y1 - .012f, 0}, {0, y1 + .07f, 0}, .015f, metal));
         if (d.look == AX_BEARDED || d.look == AX_DANE) add(langets(eyeTop - .3f > .05f ? eyeTop - .3f : .1f, eyeTop - .12f, r * .9f));
         if (d.look == AX_HAND || d.look == AX_WOOD) add(knob(y0, r * 1.4f, SURF_WOOD));
-        else { add(grip(d.twoHanded ? -.27f : y0 + .01f, .075f, r * 1.08f)); add(ferrule(y0 - .004f, y0 + .02f, r)); }
+        else { add(grip(d.twoHanded ? -.09f : y0 + .01f, .085f, r * 1.08f)); if (d.twoHanded) add(upperGrip(r)); add(ferrule(y0 - .004f, y0 + .02f, r)); }
     }
     void mace() {
         const StrikeZone* z = B.empty() ? nullptr : B[0];
@@ -462,7 +468,7 @@ struct Maker {
         if (!z) { static const StrikeZone dz{Z_BLUNT, {-.08f, .9f, 0}, {.08f, .9f, 0}, {}, .05f, 0}; z = &dz; }
         float y = (z->a.y + z->b.y) * .5f, R = z->radius, r = .0175f, y0 = tail(), x0 = std::min(z->a.x, z->b.x), x1 = std::max(z->a.x, z->b.x);
         if (d.look == HA_LEG) { limb(true); return; }
-        auto pole = [&](float y1) { add(shaft(y0, y1, r, d.id)); add(grip(-.27f, .09f, r * 1.08f)); add(ferrule(y0 - .004f, y0 + .025f, r)); };
+        auto pole = [&](float y1) { add(shaft(y0, y1, r, d.id)); add(grip(-.09f, .09f, r * 1.08f)); add(upperGrip(r)); add(ferrule(y0 - .004f, y0 + .025f, r)); };
         switch (d.look) {
             case HA_BEAK: default: pole(y + R * .4f); add(langets(y - .34f, y - R - .02f, r * .9f)); warhead(z, r); break;
             case HA_MAUL: {
@@ -486,8 +492,8 @@ struct Maker {
             case HA_SAINT: pole(y - R * .7f); add(stoneHead(R * 2.05f), {0, y, 0}); add(wraps(y - R * 1.5f, y - R * .9f, r * 1.15f, 3, SURF_METAL)); break;
             case HA_METEOR: {
                 pole(y - R * .6f); Rng g(d.id * 31u);
-                CpuMesh k = rock({R * 1.06f, R * .98f, R * 1.02f}, 3, g, .16f); tint(k, .4f); add(k, {0, y, 0});
-                for (int j = 0; j < 10; j++) { V3 u = g.unit(), v = normalize(cross(u, g.unit())); std::vector<V3> p; for (int q = -2; q <= 2; q++) p.push_back(V3{0, y, 0} + normalize(u + v * (q * .22f) + g.unit() * .07f) * (R * .96f)); add(tube(p, {.002f, .011f, .015f, .011f, .002f}, 5, SURF_GLOW)); }
+                CpuMesh k = rock({R * 1.04f, R * .98f, R * 1.02f}, 9, g, .09f); tint(k, .4f); add(k, {0, y, 0});
+                for (int j = 0; j < 10; j++) { V3 u = g.unit(), v = normalize(cross(u, g.unit())); std::vector<V3> p; for (int q = -2; q <= 2; q++) p.push_back(V3{0, y, 0} + normalize(u + v * (q * .22f) + g.unit() * .07f) * (R * .985f)); add(tube(p, {.002f, .011f, .015f, .011f, .002f}, 5, SURF_GLOW)); }
                 for (int j = 0; j < 4; j++) { float a = j * PI / 2 + .5f; V3 o{sinf(a), 0, cosf(a)}; add(tube(bezier(V3{0, y - R * 1.35f, 0} + o * r, V3{0, y - R, 0} + o * (R * .8f), V3{0, y - R * .4f, 0} + o * (R * 1.15f), V3{0, y + R * .15f, 0} + o * (R * 1.02f), 6), {.008f, .009f, .009f, .008f, .007f, .006f, .003f}, 5, SURF_METAL, false, 50, 100)); }
                 add(ferrule(y - R * 1.6f, y - R * 1.15f, r * 1.2f)); break;
             }
@@ -584,7 +590,7 @@ struct Maker {
             if (d.look == SP_WINGED) { CpuMesh w = extrude({{.0f, b0 - .09f}, {.05f, b0 - .075f}, {.085f, b0 - .035f}, {.05f, b0 - .045f}, {.0f, b0 - .045f}}, -.004f, .004f, .002f, metal, 15, 140); add(w); add(scaled(w, {-1, 1, 1})); }
             else for (float s : {-1.f, 1.f}) add(ball({.004f, .004f, .004f}, 6, 4, metal, 160), {0, b0 - .07f, s * r * 1.15f});
         }
-        add(wraps(-.07f, .08f, r, 7)); if (d.twoHanded) add(wraps(-.27f, -.13f, r, 6));
+        add(wraps(-.07f, .08f, r, 7)); if (d.twoHanded) add(upperGrip(r));
         add(lathe({{0, y0 - .05f}, {r * .9f, y0 + .01f}, {r * 1.1f, y0 + .03f}, {r * .9f, y0 + .04f}}, 8, SURF_METAL, 25, PI / 8));
     }
     void pole() {
@@ -613,7 +619,7 @@ struct Maker {
             add(eyeSocket(lo - .02f, hi - h * .1f, r * 1.3f, metal)); add(langets(lo - .3f, lo - .02f, r * .9f)); add(shaft(y0, hi - h * .15f, r, d.id));
             if (t) { Blade b; b.surf = metal; b.y0 = hi - h * .12f; b.y1 = t->b.y; b.xl = taper(b.y0, b.y1, -.013f, -.010f); b.xr = taper(b.y0, b.y1, .013f, .010f); b.tipLen = (b.y1 - b.y0) * .8f; b.tipPow = 1.1f; b.n = 3; b.t0 = b.t1 = .008f; add(b.build()); add(discGuard(b.y0 + .004f, .021f, .007f, metal)); }
         }
-        add(wraps(-.07f, .08f, r, 7)); add(wraps(-.27f, -.13f, r, 6)); add(lathe({{0, y0 - .06f}, {r * .9f, y0 + .01f}, {r * 1.12f, y0 + .03f}, {r * .9f, y0 + .045f}}, 8, SURF_METAL, 25, PI / 8));
+        add(wraps(-.07f, .08f, r, 7)); add(upperGrip(r)); add(lathe({{0, y0 - .06f}, {r * .9f, y0 + .01f}, {r * 1.12f, y0 + .03f}, {r * .9f, y0 + .045f}}, 8, SURF_METAL, 25, PI / 8));
     }
     void scythe() {
         const StrikeZone* e = E[0]; const StrikeZone* t = P.empty() ? nullptr : P[0];
@@ -638,7 +644,7 @@ struct Maker {
         add(tube(bezier(a + up * .035f, a + up * .035f - along * .06f, V3{.02f, a.y, 0}, V3{.004f, a.y - .1f, 0}, 6), {.016f, .015f, .014f, .013f, .012f, .010f, .008f}, 6, metal)); add(eyeSocket(a.y - .09f, a.y + .02f, r * 1.4f, metal));
         if (death) { add(skull(.11f, 14), Xform{{-.02f, ty + .02f, .0f}, quatYaw(PI / 2)}); }
         else add(ferrule(ty - .02f, ty + .004f, r));
-        add(wraps(-.06f, .06f, r, 5)); add(wraps(-.27f, -.13f, r, 6));
+        add(wraps(-.06f, .06f, r, 5)); add(upperGrip(r));
         if (!death) add(tube({{0, .1f, 0}, {0, .1f, .07f}, {0, .115f, .13f}}, {.011f, .012f, .010f}, 7, SURF_WOOD));
     }
     void bow() {
@@ -662,7 +668,7 @@ struct Maker {
     }
     static CpuMesh wraps2(V3 p, float r) { return moved(lathe({{r * .8f, -.012f}, {r, -.006f}, {r, .006f}, {r * .8f, .012f}}, 8, SURF_LEATHER, 25, PI / 8, .75f, 1, 100), at(p)); }
     void crossbow() {
-        // authored with the bolt flying toward +X, top side +Y, limbs +-Z (see arena.h)
+        // authored with the bolt flying toward +X, top side +Y, limbs +-Z; turned to +Y, +Z, +-X at the end
         bool siege = d.look == XB_SIEGE; float w = B.empty() ? .3f : fabsf(B[0]->b.x), px = B.empty() ? d.length * .8f : B[0]->a.y, k = siege ? 1.35f : 1.f, L = d.length;
         add(moved(extrude({{-.36f * k, -.1f}, {-.36f * k, .005f}, {-.2f * k, .012f}, {-.08f, .004f}, {.0f, .012f}, {L - .02f, .012f}, {L - .02f, -.03f}, {.12f, -.042f}, {.02f, -.036f}, {-.08f, -.045f}, {-.2f * k, -.06f}}, -.024f * k, .024f * k, .006f, SURF_WOOD, 25), at({0, .03f, 0})));
         CpuMesh gr = box({.33f * L, .0015f, .004f}, 0, SURF_LEATHER, 15); add(gr, {L * .55f, .0425f, 0});   // bolt groove
@@ -675,9 +681,10 @@ struct Maker {
         add(tube(bezier({.02f, -.005f, 0}, {.0f, -.055f, 0}, {-.08f, -.055f, 0}, {-.2f, -.075f, 0}, 7), {.006f}, 5, SURF_METAL));   // tickler
         std::vector<V3> st; for (V3 q : {V3{L - .02f, .055f, -.014f}, V3{L + .075f, .055f, -.034f}, V3{L + .11f, .02f, -.034f}, V3{L + .11f, .02f, .034f}, V3{L + .075f, .055f, .034f}, V3{L - .02f, .055f, .014f}}) st.push_back(q);
         add(tube(st, .006f, 6, SURF_METAL)); if (siege) { add(cyl(.03f, -.06f, .06f, 10, SURF_WOOD, .006f), Xform{{-.3f, .06f, 0}, QX}); for (float s : {-1.f, 1.f}) { add(tube({{-.3f, .06f, s * .06f}, {-.3f, .06f, s * .085f}, {-.3f, .13f, s * .09f}, {-.3f, .13f, s * .14f}}, .008f, 6, SURF_METAL)); add(box({.12f, .03f, .003f}, .001f, SURF_METAL, 135), {.25f, .015f, s * .034f}); } }
+        m = moved(m, at({}, Quaternion{.5f, .5f, .5f, .5f}));
     }
     void shield() {
-        // built facing +Z, then turned so that the face points along SHIELD_OUT
+        // face toward +Z
         float w = .3f, h = .3f; for (auto* z : B) { w = std::max(fabsf(z->a.x), fabsf(z->b.x)) > .01f ? std::max(fabsf(z->a.x), fabsf(z->b.x)) : w; h = std::max(fabsf(z->a.y), fabsf(z->b.y)) > .01f ? std::max(fabsf(z->a.y), fabsf(z->b.y)) : h; }
         w += .012f; h += .012f; CpuMesh s; float zf = .045f;
         auto put = [&](const CpuMesh& o, V3 p) { s.append(o, at(p)); };
@@ -726,7 +733,7 @@ struct Maker {
         }
         // hand grip across the back at the origin, arm straps
         s.append(moved(tube({{0, -.075f, zf}, {0, -.062f, .012f}, {0, -.04f, 0}, {0, .04f, 0}, {0, .062f, .012f}, {0, .075f, zf}}, {.009f, .011f, .0125f, .0125f, .011f, .009f}, 7, SURF_LEATHER), at({})));
-        add(s, Xform{{}, quatYaw(SHIELD_OUT_Z > 0 ? 0 : PI)});
+        m.append(s);
     }
     void thrown() {
         if (d.look == TH_KNIFE) {
@@ -749,7 +756,7 @@ bool bowNocks(uint16_t id, Vector3& top, Vector3& bottom) {
     if (d.cls == WC_CROSSBOW) {
         float w = .3f, px = d.length * .8f;
         for (auto& z : d.zones) if (z.type == Z_BLUNT) { w = fabsf(z.b.x); px = z.a.y; }
-        top = {px - .105f, .045f, w * .97f + .01f}; bottom = {px - .105f, .045f, -w * .97f - .01f};
+        top = {w * .97f + .01f, px - .105f, .045f}; bottom = {-w * .97f - .01f, px - .105f, .045f};
         return true;
     }
     return false;
